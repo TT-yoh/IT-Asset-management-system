@@ -6,6 +6,7 @@ import { Pagination } from './ui/Pagination';
 import { EmptyState, ListSkeleton } from './ui/EmptyState';
 import type { AssetSortKey } from './asset-manager/AssetTable';
 import type { BulkImportResult } from '../lib/tidb-storage';
+import type { NewPersonData } from './asset-manager/AssetExtendedFields';
 import { 
   AssetTable, 
   AssetGrid, 
@@ -112,6 +113,8 @@ export interface AssetManagerProps {
   users?: User[];
   /** Check a just-saved asset out to a person. */
   onAssignAsset?: (asset: Asset, user: User) => void | Promise<void>;
+  /** Add someone missing from the "Assigned to" list, straight from the asset form. */
+  onAddPerson?: (data: NewPersonData) => Promise<{ success: boolean; user?: User; error?: string }>;
   onDeleteAsset?: (assetId: string) => void;
   onBulkAddAssets?: (newAssets: Asset[]) => Promise<BulkImportResult | null> | void;
   onBatchUpdateStatus?: (assetIds: string[], status: AssetStatus, reason?: string) => void;
@@ -143,6 +146,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   onUpdateAsset,
   users = [],
   onAssignAsset,
+  onAddPerson,
   onDeleteAsset,
   onBulkAddAssets,
   onBatchUpdateStatus,
@@ -812,6 +816,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
         currentOrg={currentOrg}
         currentUser={currentUser}
         users={onAssignAsset ? users : []}
+        onAddPerson={onAssignAsset ? onAddPerson : undefined}
         onClose={() => {
           setIsUpsertOpen(false);
           setEditingAsset(null);

@@ -18,7 +18,7 @@ import { AssetDetailModal } from './components/asset-manager/AssetDetailModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeedbackProvider } from './context/FeedbackContext';
 import { CATEGORIES } from './constants/categories';
-import { canAccessTab } from '../shared/permissions';
+import { canAccessTab, hasPermission, STAFF_ROLE } from '../shared/permissions';
 import {
   AuthProvider,
   useAuth,
@@ -413,6 +413,10 @@ function AppShell() {
                 });
                 return handleNewCheckout(checkout, updatedAsset);
               }}
+              // Someone missing from the "Assigned to" list is added as staff (no login), as on the Users page.
+              onAddPerson={hasPermission(currentUser.role, 'users:invite')
+                ? (data) => handleInviteUser({ ...data, role: STAFF_ROLE })
+                : undefined}
               onDeleteAsset={handleDeleteAsset}
               onBulkAddAssets={handleBulkAddAssets}
               onBatchUpdateStatus={handleBatchUpdateStatus}

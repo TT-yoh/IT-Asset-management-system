@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Asset, Branch, AssetCategory, Organization, User, Department } from '../../types';
-import { AssetExtendedFields } from './AssetExtendedFields';
+import { AssetExtendedFields, NewPersonData } from './AssetExtendedFields';
 import { isSerialRequired, sanitizeSpecs, specFieldsForCategory } from '../../../shared/asset-fields';
 import { 
   X, 
@@ -88,6 +88,8 @@ interface AssetUpsertModalProps {
   currentUser?: User;
   /** People the asset can be assigned to from the form. */
   users?: User[];
+  /** Adds someone who is not on the "Assigned to" list yet. Omitted when the user may not add people. */
+  onAddPerson?: (data: NewPersonData) => Promise<{ success: boolean; user?: User; error?: string }>;
   onClose: () => void;
   /** `assignTo` is set when the asset should be checked out to that person once saved. */
   onSave: (asset: Asset, assignTo?: User) => void;
@@ -104,6 +106,7 @@ export const AssetUpsertModal: React.FC<AssetUpsertModalProps> = ({
   currentOrg,
   currentUser,
   users = [],
+  onAddPerson,
   onClose,
   onSave
 }) => {
@@ -1590,7 +1593,12 @@ export const AssetUpsertModal: React.FC<AssetUpsertModalProps> = ({
                   users: assignableUsers,
                   selectedUserId: assigneeId,
                   onChange: setAssigneeId,
-                  lockedToName: lockedAssigneeName ? `With ${lockedAssigneeName}` : null
+                  lockedToName: lockedAssigneeName ? `With ${lockedAssigneeName}` : null,
+                  addPerson: onAddPerson ? {
+                    branches,
+                    defaultBranchId: formData.branchId || currentUser?.branchId,
+                    onAdd: onAddPerson
+                  } : undefined
                 } : undefined}
                 departmentFromUser={assignedPerson
                   ? { userName: assignedPerson.fullName, departmentName: assignedPerson.departmentName || '' }
