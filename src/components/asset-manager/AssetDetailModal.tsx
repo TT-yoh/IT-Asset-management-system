@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Asset } from '../../types';
-import { AssetExtendedDetails } from './AssetExtendedFields';
+import { AssetExtendedDetails, describeUnassignedPlace } from './AssetExtendedFields';
 import { 
   X, 
   QrCode, 
@@ -173,7 +173,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
               </div>
               <div>
                 <div className="font-bold text-slate-200 text-sm">
-                  {asset.assignedToUserName || 'Available in Storage'}
+                  {asset.assignedToUserName || describeUnassignedPlace(asset) || 'Available in Storage'}
                 </div>
                 <div className="text-slate-400 text-xs mt-0.5">
                   Assigned Location: {asset.branchName} {asset.assignedAt && `• Checked out on ${asset.assignedAt}`}

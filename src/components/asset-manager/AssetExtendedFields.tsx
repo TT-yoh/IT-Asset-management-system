@@ -26,6 +26,16 @@ export interface NewPersonData {
   departmentName?: string;
 }
 
+/**
+ * Where an asset that is not with one person is, e.g. "Finance · 2nd floor copy room".
+ * Null when it is with a person or nothing has been recorded.
+ */
+export function describeUnassignedPlace(asset: Pick<Asset, 'assignedToUserId' | 'assignedToUserName' | 'departmentName' | 'locationDetail'>): string | null {
+  if (asset.assignedToUserId || asset.assignedToUserName) return null;
+  const parts = [asset.departmentName?.trim(), asset.locationDetail?.trim()].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
+
 /** Value of the "Assigned to" option that opens the add-a-person form. */
 const ADD_PERSON_VALUE = '__add_person__';
 
@@ -231,6 +241,7 @@ const SpecField: React.FC<{
 export const AssetExtendedFields: React.FC<AssetExtendedFieldsProps> = ({ formData, departments, onChange, assignment, departmentFromUser }) => {
   const assigneeId = useId();
   const departmentId = useId();
+  const locationId = useId();
   const [addingPerson, setAddingPerson] = useState(false);
   const specFields = specFieldsForCategory(formData.categoryId, formData.categoryName);
   const specs: AssetSpecs = formData.specs || {};
@@ -272,7 +283,7 @@ export const AssetExtendedFields: React.FC<AssetExtendedFieldsProps> = ({ formDa
                     }}
                     className={`${INPUT_CLASS} cursor-pointer`}
                   >
-                    <option value="">Nobody (kept at the branch)</option>
+                    <option value="">Nobody – shared or in storage</option>
                     {assignment.users.map((u) => (
                       <option key={u.id} value={u.id} disabled={u.status === 'SUSPENDED'}>
                         {u.fullName}{u.branchName ? ` (${u.branchName})` : ''}
@@ -297,10 +308,10 @@ export const AssetExtendedFields: React.FC<AssetExtendedFieldsProps> = ({ formDa
                       {assignment.selectedUserId
                         ? 'It will be checked out to this person when you save.'
                         : assignment.addPerson
-                          ? 'Pick a user, choose "+ Add a new person…" if they are not listed, or leave it at the branch.'
+                          ? 'Pick a user, choose "+ Add a new person…" if they are not listed, or Nobody for a shared or spare device.'
                           : assignment.users.length === 0
                             ? 'No staff yet. Add people under Users to assign devices to them.'
-                            : 'Pick one of your users, or leave it at the branch.'}
+                            : 'Pick one of your users, or Nobody for a shared or spare device.'}
                     </p>
                   )}
                 </>
@@ -308,20 +319,56 @@ export const AssetExtendedFields: React.FC<AssetExtendedFieldsProps> = ({ formDa
             </div>
           )}
 
-          <div>
-            <label htmlFor={departmentId} className={LABEL_CLASS}>Owning Department</label>
-            {/* Read-only: the department always comes from the user the asset is assigned to. */}
-            <div id={departmentId} className={`${INPUT_CLASS} text-slate-200`}>
-              {departmentFromUser?.departmentName || 'No department'}
-            </div>
-            <p className="text-[10px] text-slate-400 mt-0.5">
-              {!departmentFromUser
-                ? 'Comes from the user it is assigned to.'
-                : departmentFromUser.departmentName
+          {departmentFromUser ? (
+            <div>
+              <label htmlFor={departmentId} className={LABEL_CLASS}>Owning Department</label>
+              {/* Read-only while the asset is with a person: their department is the asset's. */}
+              <div id={departmentId} className={`${INPUT_CLASS} text-slate-200`}>
+                {departmentFromUser.departmentName || 'No department'}
+              </div>
+              <p className="text-[10px] text-slate-400 mt-0.5">
+                {departmentFromUser.departmentName
                   ? `Taken from ${departmentFromUser.userName}.`
                   : `${departmentFromUser.userName} has no department. Set one for them under Users.`}
-            </p>
-          </div>
+              </p>
+            </div>
+          ) : (
+            // Not with one person (a shared printer, a switch, a spare): say who it serves and where it is.
+            <div>
+              <label htmlFor={departmentId} className={LABEL_CLASS}>Department it serves</label>
+              <select
+                id={departmentId}
+                value={formData.departmentId || ''}
+                onChange={(e) => {
+                  const d = departments.find(x => x.id === e.target.value);
+                  onChange({ departmentId: d?.id || '', departmentName: d?.name || '' });
+                }}
+                className={`${INPUT_CLASS} cursor-pointer`}
+              >
+                <option value="">Whole branch / none</option>
+                {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+              <p className="text-[10px] text-slate-400 mt-0.5">For shared devices. Leave it on "Whole branch" for spares.</p>
+            </div>
+          )}
+
+          {!departmentFromUser && (
+            <div className="sm:col-span-2">
+              <label htmlFor={locationId} className={LABEL_CLASS}>
+                Location in branch <span className="text-slate-500 font-normal">(optional)</span>
+              </label>
+              <input
+                id={locationId}
+                type="text"
+                maxLength={255}
+                value={formData.locationDetail || ''}
+                placeholder="e.g. 2nd floor copy room, Server room Rack B2, IT store room"
+                onChange={(e) => onChange({ locationDetail: e.target.value })}
+                className={INPUT_CLASS}
+              />
+              <p className="text-[10px] text-slate-400 mt-0.5">Where to find it, so shared and spare devices are not just "somewhere at the branch".</p>
+            </div>
+          )}
         </div>
       </div>
 

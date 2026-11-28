@@ -1,5 +1,6 @@
 import React from 'react';
 import { Asset, User } from '../../types';
+import { describeUnassignedPlace } from './AssetExtendedFields';
 import { 
   Eye, 
   Edit3, 
@@ -221,6 +222,11 @@ export const AssetTable: React.FC<AssetTableProps> = ({
                         {/* Long names wrap rather than widen the table (or get cut off). */}
                         <span className="leading-tight break-words min-w-0 max-w-[9rem]">{asset.assignedToUserName}</span>
                       </div>
+                    ) : describeUnassignedPlace(asset) ? (
+                      // Shared or spare: show which department it serves and where it is.
+                      <span className="text-slate-300 text-[11px] leading-tight break-words min-w-0 max-w-[9rem] block" title="Not with one person">
+                        {describeUnassignedPlace(asset)}
+                      </span>
                     ) : (
                       <span className="text-slate-500 text-[11px] italic">In storage</span>
                     )}

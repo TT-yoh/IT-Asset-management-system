@@ -601,10 +601,11 @@ export const AssetUpsertModal: React.FC<AssetUpsertModalProps> = ({
       manufacturer: formData.manufacturer?.trim() || '',
       supplier: formData.supplier?.trim() || '',
       invoiceNumber: formData.invoiceNumber?.trim() || '',
-      locationDetail: formData.locationDetail?.trim() || '',
-      // The owning department is only ever the assigned user's; an unassigned asset has none.
-      departmentId: assignedPerson?.departmentId || '',
-      departmentName: assignedPerson?.departmentName || '',
+      // An asset with a person is wherever they are and belongs to their department. One that
+      // is not (shared or in storage) keeps the department and location chosen in the form.
+      locationDetail: assignedUserName ? '' : (formData.locationDetail?.trim() || ''),
+      departmentId: assignedUserName ? (assignedPerson?.departmentId || '') : (formData.departmentId || ''),
+      departmentName: assignedUserName ? (assignedPerson?.departmentName || '') : (formData.departmentName || ''),
       ownershipType: formData.ownershipType || 'OWNED',
       leaseEndDate: formData.ownershipType === 'LEASED' ? (formData.leaseEndDate || '') : '',
       specs: sanitizeSpecs(category.id, category.name, formData.specs) || {},

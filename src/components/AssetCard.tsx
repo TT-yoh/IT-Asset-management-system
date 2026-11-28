@@ -18,6 +18,7 @@ import {
   Edit3
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { describeUnassignedPlace } from './asset-manager/AssetExtendedFields';
 import { generateSketchGraph } from './AssetManager';
 
 interface AssetCardProps {
@@ -160,9 +161,9 @@ export const AssetCard: React.FC<AssetCardProps> = ({
             <span className="text-[10px] text-slate-500 uppercase font-semibold block tracking-wider">
               Custodian
             </span>
-            <span className="font-medium text-slate-300 truncate block text-xs mt-1 flex items-center gap-1" title={asset.assignedToUserName || 'Available in Storage'}>
+            <span className="font-medium text-slate-300 truncate block text-xs mt-1 flex items-center gap-1" title={asset.assignedToUserName || describeUnassignedPlace(asset) || 'Available in Storage'}>
               <UserCheck className="w-3 h-3 text-sky-400 shrink-0" />
-              <span className="truncate">{asset.assignedToUserName || 'Available in Storage'}</span>
+              <span className="truncate">{asset.assignedToUserName || describeUnassignedPlace(asset) || 'Available in Storage'}</span>
             </span>
           </div>
         </div>
