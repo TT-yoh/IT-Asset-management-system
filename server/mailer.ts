@@ -14,6 +14,7 @@ export interface MailMessage {
   subject: string;
   text: string;
   html: string;
+  attachments?: Array<{ filename: string; content: string; contentType: string }>;
 }
 
 export interface MailDeliveryResult {
@@ -175,7 +176,7 @@ function getTransport(): Transporter | null {
  */
 export async function deliverMail(
   message: MailMessage,
-  kind: 'reset' | 'invite',
+  kind: 'reset' | 'invite' | 'report',
   transport: Transporter | null = getTransport(),
   from: string | undefined = getSender()
 ): Promise<MailDeliveryResult> {
@@ -184,7 +185,14 @@ export async function deliverMail(
     return { delivered: false, reason: 'unconfigured' };
   }
   try {
-    await transport.sendMail({ from, to: message.to, subject: message.subject, text: message.text, html: message.html });
+    await transport.sendMail({
+      from,
+      to: message.to,
+      subject: message.subject,
+      text: message.text,
+      html: message.html,
+      attachments: message.attachments
+    });
     console.log(`[MAIL] ${kind} email accepted by SMTP server.`);
     return { delivered: true };
   } catch (err: any) {
@@ -221,4 +229,31 @@ export async function sendInviteEmail(email: string, token: string): Promise<Mai
   }
 
   return deliverMail(buildInviteMessage(cleanEmail, token), 'invite');
+}
+
+/**
+ * Email a report the user generated in the app to their own address, as a CSV attachment.
+ * In NODE_ENV=test nothing is sent.
+ */
+export async function sendReportEmail(
+  email: string,
+  report: { title: string; filename: string; csv: string; rowCount: number; orgName: string; requestedBy: string }
+): Promise<MailDeliveryResult> {
+  if (config.isTest) return { delivered: false, reason: 'test-mailbox' };
+
+  const subject = `${report.title} - ${report.orgName}`;
+  const intro = `${report.requestedBy} sent this report from the IT asset system. It has ${report.rowCount} row${report.rowCount === 1 ? '' : 's'} and is attached as a CSV file you can open in Excel.`;
+  return deliverMail(
+    {
+      to: email.trim().toLowerCase(),
+      subject,
+      text: `${subject}
+
+${intro}
+`,
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a"><h2 style="font-size:18px">${escapeHtml(subject)}</h2><p>${escapeHtml(intro)}</p></div>`,
+      attachments: [{ filename: report.filename, content: report.csv, contentType: 'text/csv; charset=utf-8' }]
+    },
+    'report'
+  );
 }

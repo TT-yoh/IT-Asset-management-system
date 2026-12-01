@@ -68,6 +68,7 @@ function AppShell() {
     handleUpdateDepartment,
     handleDeleteDepartment,
     handleSelectOrg,
+    handleRenameOrganization,
     handleLogout
   } = useAuth();
 
@@ -109,6 +110,7 @@ function AppShell() {
 
   const [activeTab, setActiveTabState] = useState<NavTab>(() => getTabFromHash());
   const [initialAssetStatusFilter, setInitialAssetStatusFilter] = useState<string>('ALL');
+  const [initialAssetBranchFilter, setInitialAssetBranchFilter] = useState<string>('ALL');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [isGlobalScannerOpen, setIsGlobalScannerOpen] = useState<boolean>(false);
   const [reportIssueAssetId, setReportIssueAssetId] = useState<string | null>(null);
@@ -347,6 +349,7 @@ function AppShell() {
             setIsMobileMenuOpen(false);
             if (tab !== 'assets') {
               setInitialAssetStatusFilter('ALL');
+              setInitialAssetBranchFilter('ALL');
             }
           }}
           assetCount={orgAssetsCount}
@@ -382,8 +385,9 @@ function AppShell() {
                 budgets={filteredBudgets}
                 currentUser={currentUser}
                 isLoading={isInitialDataLoading}
-                onNavigateToAssets={(status) => {
+                onNavigateToAssets={(status, branchId) => {
                   setInitialAssetStatusFilter(status);
+                  setInitialAssetBranchFilter(branchId || 'ALL');
                   navigateToTab('assets');
                 }}
               />
@@ -425,6 +429,7 @@ function AppShell() {
               onBatchSetCost={handleBatchSetCost}
               searchQuery={searchQuery}
               initialStatusFilter={initialAssetStatusFilter}
+              initialBranchFilter={initialAssetBranchFilter}
               enrollTag={enrollRequestTag}
               onEnrollTagHandled={() => setEnrollRequestTag(null)}
               onRequestCheckout={(ast: Asset) => { setCheckoutRequestAssetId(ast.id); navigateToTab('checkout'); }}
@@ -518,6 +523,7 @@ function AppShell() {
               onUpdateDepartment={handleUpdateDepartment}
               onDeleteDepartment={handleDeleteDepartment}
               onNavigateToTab={navigateToTab}
+              onRenameOrganization={handleRenameOrganization}
             />
           )}
 

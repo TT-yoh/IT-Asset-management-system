@@ -76,9 +76,6 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   const [unassignReason, setUnassignReason] = useState('Standard rotation cycle');
   const ledgerRef = React.useRef<HTMLDivElement>(null);
 
-  // Direct Assign States
-  const [assignBranchId, setAssignBranchId] = useState(branches[0]?.id || '');
-
   // Filters state (File 7 requirement)
   const [filterAsset, setFilterAsset] = useState('ALL');
   const [filterUser, setFilterUser] = useState('ALL');
@@ -212,13 +209,14 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       return;
     }
 
-    const br = branches.find(b => b.id === assignBranchId) || branches[0];
+    // The device goes where the person works; if their branch is unknown it stays where it is.
+    const br = branches.find(b => b.id === targetUser.branchId) || branches.find(b => b.id === ast.branchId);
 
     const res = CheckoutService.checkoutAsset({
       asset: ast,
       user: targetUser,
       adminUser: currentUser,
-      reason: 'Admin Direct Assignment',
+      reason: 'Quick assign by admin',
       expectedReturnDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0]!,
       targetBranchId: br?.id,
       targetBranchName: br?.name
@@ -226,7 +224,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 
     onNewCheckout(res.checkout, res.updatedAsset);
     setShowAssignModal(false);
-    toast(`Device assigned to ${targetUser.fullName} at ${br?.name || 'registered branch'}.`);
+    toast(`Device assigned to ${targetUser.fullName}${br?.name ? ` at ${br.name}` : ''}.`);
   };
 
   // Handle Unassign (File 4)
@@ -352,7 +350,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                   className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-xs font-semibold text-slate-200 transition flex items-center gap-1.5"
                 >
                   <UserCheck className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Assign Custody</span>
+                  <span>Quick Assign</span>
                 </button>
               )}
 
@@ -639,9 +637,12 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               <button onClick={() => setShowAssignModal(false)} className="absolute top-5 right-5 text-slate-400 hover:text-white">✕</button>
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <UserCheck className="w-5 h-5 text-sky-400" />
-                <span>Admin Force Assign</span>
+                <span>Quick Assign</span>
               </h3>
-              <p className="text-slate-400 mt-1">Directly assigns custody and allocates target site location.</p>
+              <p className="text-slate-400 mt-1">
+                Hands an available device to a person without the full checkout form (no condition check or signature).
+                It is recorded as a checkout due back in 30 days, and the device moves to the person's branch.
+              </p>
 
               <form onSubmit={handleDirectAssignSubmit} className="mt-5 space-y-4">
                 <div>
@@ -671,16 +672,17 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-slate-300 font-semibold mb-1">Target Registered Location / Branch *</label>
-                  <select
-                    value={assignBranchId}
-                    onChange={e => setAssignBranchId(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white focus:outline-none focus:border-sky-500"
-                  >
-                    {branches.map(b => <option key={b.id} value={b.id}>{b.name} ({b.city})</option>)}
-                  </select>
-                </div>
+                {(() => {
+                  const person = users.find(u => u.id === targetUserId);
+                  const device = assets.find(a => a.id === targetAssetId);
+                  const branchName = branches.find(b => b.id === person?.branchId)?.name || device?.branchName;
+                  return person ? (
+                    <p className="text-slate-400">
+                      Branch: <span className="text-slate-200 font-semibold">{branchName || 'unchanged'}</span>
+                      {!branches.some(b => b.id === person.branchId) && <span> (this person has no branch, so the device stays where it is)</span>}
+                    </p>
+                  ) : null;
+                })()}
 
                 <div className="pt-3 flex justify-end gap-3">
                   <button type="button" onClick={() => setShowAssignModal(false)} className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl cursor-pointer">Cancel</button>

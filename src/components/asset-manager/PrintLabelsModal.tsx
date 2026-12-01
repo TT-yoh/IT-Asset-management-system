@@ -421,7 +421,10 @@ export const PrintLabelsModal: React.FC<PrintLabelsModalProps> = ({
       {/* Printable Sheet Viewport */}
       <div 
         id="printable-label-sheet"
-        className="w-full max-w-5xl bg-white text-slate-900 rounded-2xl p-6 sm:p-8 shadow-2xl print:shadow-none print:p-0 print:rounded-none min-h-[600px]"
+        className={`w-full max-w-5xl bg-white text-slate-900 rounded-2xl p-6 sm:p-8 shadow-2xl print:shadow-none print:p-0 print:rounded-none print:aspect-auto ${
+          // Show the sheet at its real paper shape (Letter or A4) so the preview reads as a full page.
+          config.format === 'thermalRoll' ? 'min-h-[300px]' : config.format === 'compact21' ? 'aspect-[210/297]' : 'aspect-[17/22]'
+        }`}
       >
         {isGeneratingQr ? (
           <div className="py-24 flex flex-col items-center justify-center text-slate-400">

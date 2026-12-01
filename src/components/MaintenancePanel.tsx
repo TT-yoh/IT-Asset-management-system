@@ -87,6 +87,16 @@ export const MaintenancePanel: React.FC<MaintenancePanelProps> = ({
     return { pending, inProgress, overdue, completedMonth };
   }, [maintenances, today]);
 
+  // Technician filter choices: everyone actually named on a record, without the old "(ROLE)" suffix.
+  const technicianOptions = useMemo(() => {
+    const names = new Set<string>();
+    maintenances.forEach(m => {
+      const name = (m.assignedTechnician || '').replace(/s*([A-Z_]+)$/, '').trim();
+      if (name) names.add(name);
+    });
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [maintenances]);
+
   // Filtered Records
   const filteredRecords = useMemo(() => {
     return MaintenanceService.getMaintenanceRecords(maintenances, {
@@ -331,9 +341,9 @@ export const MaintenancePanel: React.FC<MaintenancePanelProps> = ({
                 <label className="block text-[10px] font-mono uppercase text-slate-500 mb-1">Technician</label>
                 <select value={techFilter} onChange={e => setTechFilter(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white">
                   <option value="ALL">All Techs / Teams</option>
-                  <option value="Chen Wei">Chen Wei (IT Support)</option>
-                  <option value="IT Repair Pool">IT Repair Pool</option>
-                  <option value="Sarah">Sarah Jenkins</option>
+                  {technicianOptions.map(name => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
                 </select>
               </div>
             </div>

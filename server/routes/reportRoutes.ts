@@ -4,6 +4,8 @@ import { authenticate, requirePermission, asyncHandler } from '../middleware';
 import { recordAuditEvent } from '../audit';
 import { hasPermission } from '../permissions';
 import { calculateFleetValuation, normalizeCondition } from '../../shared/finance';
+import { z } from 'zod';
+import { sendReportEmail } from '../mailer';
 
 export const reportRouter = Router();
 reportRouter.use(authenticate);
@@ -258,3 +260,49 @@ reportRouter.get('/export-data', requirePermission('assets:export'), asyncHandle
   res.json({ data: sanitized, count: sanitized.length });
 }));
 
+
+const EmailReportSchema = z.object({
+  title: z.string().trim().min(1).max(150),
+  filename: z.string().trim().min(1).max(120),
+  csv: z.string().min(1).max(90_000),
+  rowCount: z.number().int().min(0)
+}).strict();
+
+/**
+ * POST /api/reports/email
+ * Emails a report the user is looking at to the user's own address as a CSV attachment.
+ * Only ever to the signed-in user, so this cannot be used to send mail to anyone else.
+ */
+reportRouter.post('/email', requirePermission('reports:read'), asyncHandler(async (req: Request, res: Response) => {
+  const parsed = EmailReportSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid report.', code: 'VALIDATION_ERROR' });
+    return;
+  }
+  const { orgId, email, fullName } = req.auth!;
+  if (!email) {
+    res.status(400).json({ error: 'Your account has no email address to send the report to.', code: 'NO_EMAIL' });
+    return;
+  }
+
+  const orgs = await query<any>('SELECT `name` FROM `organizations` WHERE `id` = ? LIMIT 1;', [orgId]);
+  const safeName = parsed.data.filename.replace(/[^A-Za-z0-9._ -]/g, '_').replace(/(\.csv)+$/i, '') + '.csv';
+
+  const result = await sendReportEmail(email, {
+    title: parsed.data.title,
+    filename: safeName,
+    // Excel opens UTF-8 CSV correctly only with a byte order mark.
+    csv: '﻿' + parsed.data.csv,
+    rowCount: parsed.data.rowCount,
+    orgName: orgs[0]?.name || 'your organization',
+    requestedBy: fullName
+  });
+
+  if (result.delivered) {
+    res.json({ success: true, sentTo: email });
+  } else if (result.reason === 'unconfigured' || result.reason === 'test-mailbox') {
+    res.status(503).json({ error: 'Email is not set up on this server yet, so the report was not sent. Download it instead.', code: 'MAIL_UNCONFIGURED' });
+  } else {
+    res.status(502).json({ error: 'The mail server did not accept the report. Try again later or download it instead.', code: 'MAIL_FAILED' });
+  }
+}));

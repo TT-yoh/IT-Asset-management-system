@@ -19,6 +19,7 @@ import {
 } from '../lib/tidb-storage';
 import { clearOfflineStoreOnLogout, setActiveSessionContext } from '../lib/offline-sync';
 import { useFeedback } from './FeedbackContext';
+import { apiFetch } from '../lib/api';
 import { RegisterCompanyData } from '../components/RegisterCompanyModal';
 import { validatePasswordPolicy as sharedValidatePasswordPolicy } from '../../shared/password-policy';
 import { hasSystemAccess } from '../../shared/permissions';
@@ -54,6 +55,8 @@ interface AuthContextType {
   handleLoginSuccess: (user: User, org: Organization) => void;
   handleLogout: () => void;
   handleSelectOrg: (org: Organization) => void;
+  /** Renames the signed-in admin's organization (the company name on labels and reports). */
+  handleRenameOrganization: (name: string) => Promise<{ success: boolean; error?: string }>;
   handleRegisterOrganization: (data: RegisterCompanyData) => Promise<{ success: boolean; error?: string }>;
   handleActivateUser: (inviteToken: string, newPassword: string, twoFactorEnabled: boolean) => Promise<{ success: boolean; user?: User; error?: string }>;
   handleInviteUser: (data: {
@@ -352,6 +355,27 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
    */
   const handleSelectOrg = (org: Organization) => {
     setCurrentOrg(org);
+  };
+
+  const handleRenameOrganization = async (name: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const res = await apiFetch('/api/organization', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { success: false, error: data.error || 'Could not save the company name.' };
+      }
+      const updated: Organization = { ...currentOrg, name: data.organization?.name ?? name.trim() };
+      setCurrentOrg(updated);
+      setSystemOrgs(prev => prev.map(o => (o.id === updated.id ? { ...o, name: updated.name } : o)));
+      if (currentUser) setStoredSession(currentUser, updated);
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Could not reach the server. Check your connection and try again.' };
+    }
   };
 
   /**
@@ -749,6 +773,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         handleLoginSuccess,
         handleLogout,
         handleSelectOrg,
+        handleRenameOrganization,
         handleRegisterOrganization,
         handleActivateUser,
         handleInviteUser,

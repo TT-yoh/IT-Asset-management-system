@@ -17,6 +17,7 @@ import {
 
 import { authRouter } from './routes/authRoutes';
 import { adminRouter } from './routes/adminRoutes';
+import { organizationRouter } from './routes/organizationRoutes';
 import { assetRouter, EXPLICIT_ASSET_COLUMNS } from './routes/assetRoutes';
 import { checkoutRouter } from './routes/checkoutRoutes';
 import { maintenanceRouter } from './routes/maintenanceRoutes';
@@ -159,6 +160,7 @@ app.get(
 // 11. Mount sub-routers under /api
 app.use('/api/auth', authRateLimiter, authRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/organization', organizationRouter);
 app.use('/api/assets', assetRouter);
 app.use('/api/checkouts', checkoutRouter);
 app.use('/api/maintenance', maintenanceRouter);

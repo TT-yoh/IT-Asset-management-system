@@ -392,6 +392,56 @@ test('12. Branch delete blocked with 409 when staff members belong to it', async
   await fetch(`${BASE_URL}/api/branches/${branch.id}`, { method: 'DELETE', headers: headers() });
 });
 
+test('13. Admin renames own company (PATCH /api/organization)', async () => {
+  const newName = `Renamed ${tenant.orgId}`;
+  const res = await fetch(`${BASE_URL}/api/organization`, {
+    method: 'PATCH',
+    headers: headers(),
+    body: JSON.stringify({ name: `  ${newName}  ` })
+  });
+  if (!res.ok) throw new Error(`Rename failed: ${await res.text()}`);
+  const data = await res.json();
+  if (data.organization?.name !== newName) throw new Error(`Unexpected name in reply: ${data.organization?.name}`);
+  const rows = await query<any>('SELECT `name` FROM `organizations` WHERE `id` = ?;', [tenant.orgId]);
+  if (rows[0]?.name !== newName) throw new Error('Name not saved in the database');
+  const audit = await query<any>(
+    "SELECT COUNT(*) AS c FROM `audit_logs` WHERE `org_id` = ? AND `action` = 'UPDATE_ORGANIZATION';",
+    [tenant.orgId]
+  );
+  if (Number(audit[0]?.c) < 1) throw new Error('Rename was not audited');
+});
+
+test('14. Rename to another organization name returns 409 and changes nothing', async () => {
+  const foreign = await query<any>('SELECT `name` FROM `organizations` WHERE `id` = ?;', [foreignTenant.orgId]);
+  const before = await query<any>('SELECT `name` FROM `organizations` WHERE `id` = ?;', [tenant.orgId]);
+  const res = await fetch(`${BASE_URL}/api/organization`, {
+    method: 'PATCH',
+    headers: headers(),
+    body: JSON.stringify({ name: String(foreign[0].name).toUpperCase() })
+  });
+  if (res.status !== 409) throw new Error(`Expected 409, got ${res.status}`);
+  const after = await query<any>('SELECT `name` FROM `organizations` WHERE `id` = ?;', [tenant.orgId]);
+  if (after[0]?.name !== before[0]?.name) throw new Error('Name changed despite the clash');
+});
+
+test('15. Rename rejects a blank name and extra fields', async () => {
+  for (const body of [{ name: ' ' }, { name: 'Valid Name', id: foreignTenant.orgId }]) {
+    const res = await fetch(`${BASE_URL}/api/organization`, { method: 'PATCH', headers: headers(), body: JSON.stringify(body) });
+    if (res.status !== 400) throw new Error(`Expected 400 for ${JSON.stringify(body)}, got ${res.status}`);
+  }
+});
+
+test('16. Report email does not send in test mode and says so (POST /api/reports/email)', async () => {
+  const res = await fetch(`${BASE_URL}/api/reports/email`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ title: 'Inventory', filename: 'Inventory_Report', csv: 'a,b\n1,2', rowCount: 1 })
+  });
+  if (res.status !== 503) throw new Error(`Expected 503, got ${res.status}: ${await res.text()}`);
+  const data = await res.json();
+  if (data.code !== 'MAIL_UNCONFIGURED') throw new Error(`Unexpected code ${data.code}`);
+});
+
 async function run() {
   console.log('🏛️ Running Admin Facilities & Department Management Tests...\n');
 

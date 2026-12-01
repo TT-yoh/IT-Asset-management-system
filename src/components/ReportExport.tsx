@@ -21,6 +21,8 @@ import { escapeCsvRow } from '../lib/csv-sanitizer';
 import { fetchTiFlashDepreciationRollup } from '../lib/tidb-client';
 import { generateAuditHash } from '../lib/audit';
 import { Asset } from '../types';
+import { apiFetch } from '../lib/api';
+import { useFeedback } from '../context/FeedbackContext';
 
 interface ReportExportProps {
   data: any[];
@@ -41,6 +43,7 @@ export const ReportExport: React.FC<ReportExportProps> = ({
   orgId = 'org-1',
   orgName = 'Enterprise Organization'
 }) => {
+  const { toast } = useFeedback();
   const [emailSending, setEmailSending] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
   const [showExecutiveModal, setShowExecutiveModal] = useState(false);
@@ -53,16 +56,18 @@ export const ReportExport: React.FC<ReportExportProps> = ({
     }
   }, [assets, orgId]);
 
-  // Generate CSV string from JSON data with formula injection sanitization
-  const handleCSVExport = () => {
-    if (!data || data.length === 0) return;
+  // CSV text from the report rows, with formula injection sanitization
+  const buildCsv = () => {
     const headers = Object.keys(data[0]);
-    const csvRows = [
+    return [
       escapeCsvRow(headers),
       ...data.map(row => escapeCsvRow(headers.map(h => row[h])))
-    ];
+    ].join('\n');
+  };
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvRows.join('\n'));
+  const handleCSVExport = () => {
+    if (!data || data.length === 0) return;
+    const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent(buildCsv());
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
@@ -85,13 +90,34 @@ export const ReportExport: React.FC<ReportExportProps> = ({
     window.print();
   };
 
-  const handleSendEmail = () => {
+  // Sends this report to the signed-in user's own email address as a CSV attachment.
+  const handleSendEmail = async () => {
+    if (!data || data.length === 0) {
+      toast('This report has no rows to send.', 'error');
+      return;
+    }
     setEmailSending(true);
-    setTimeout(() => {
+    try {
+      const res = await apiFetch('/api/reports/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, filename, csv: buildCsv(), rowCount: data.length })
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setEmailSent(true);
+        setTimeout(() => setEmailSent(false), 4000);
+        toast(`Report emailed to ${body.sentTo || 'your address'}.`, 'success');
+      } else if (res.status === 413 || body.code === 'VALIDATION_ERROR') {
+        toast('This report is too large to email. Download it as Excel or CSV instead.', 'error');
+      } else {
+        toast(body.error || 'The report could not be emailed.', 'error');
+      }
+    } catch {
+      toast('Could not reach the server, so the report was not emailed.', 'error');
+    } finally {
       setEmailSending(false);
-      setEmailSent(true);
-      setTimeout(() => setEmailSent(false), 4000);
-    }, 1500);
+    }
   };
 
   return (
@@ -161,10 +187,11 @@ export const ReportExport: React.FC<ReportExportProps> = ({
         <button
           onClick={handleSendEmail}
           disabled={emailSending}
+          title="Email this report to yourself as a CSV attachment"
           className="flex items-center space-x-1 px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all cursor-pointer"
         >
           {emailSending ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : emailSent ? <CheckCircle className="w-3.5 h-3.5 text-emerald-400" /> : <Mail className="w-3.5 h-3.5" />}
-          <span className="hidden md:inline">{emailSent ? 'Dispatched' : 'Email'}</span>
+          <span className="hidden md:inline">{emailSent ? 'Sent' : 'Email me'}</span>
         </button>
       </div>
 

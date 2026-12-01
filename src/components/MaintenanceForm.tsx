@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import { MaintenanceRecord, MaintenanceType, Asset, User } from '../types';
 import { Wrench, AlertTriangle, Calendar, DollarSign, UserCheck } from 'lucide-react';
 
+const REPAIR_POOL = 'IT Repair Pool';
+const EXTERNAL_PREFIX = 'External: ';
+const EXTERNAL_CHOICE = '__external__';
+
 interface MaintenanceFormProps {
   initialData?: MaintenanceRecord;
   /** Pre-select this asset for a new ticket. */
@@ -32,7 +36,18 @@ export const MaintenanceForm: React.FC<MaintenanceFormProps> = ({
   const [expectedCompletion, setExpectedCompletion] = useState(
     initialData?.expectedCompletion || new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0]!
   );
-  const [assignedTechnician, setAssignedTechnician] = useState(initialData?.assignedTechnician || technicians[0]?.fullName || 'IT Repair Pool');
+  // What is saved is exactly what the list shows: a technician's name, the repair pool, or
+  // "External: <vendor>". Older records saved "Name (ROLE)"; those are read back as the name.
+  const initialTech = (() => {
+    const raw = (initialData?.assignedTechnician || '').trim();
+    if (!raw || raw === 'Unassigned' || raw === REPAIR_POOL) return { choice: REPAIR_POOL, vendor: '' };
+    if (raw.startsWith(EXTERNAL_PREFIX)) return { choice: EXTERNAL_CHOICE, vendor: raw.slice(EXTERNAL_PREFIX.length).trim() };
+    const bare = raw.replace(/s*([A-Z_]+)$/, '');
+    if (technicians.some(t => t.fullName === bare)) return { choice: bare, vendor: '' };
+    return { choice: EXTERNAL_CHOICE, vendor: raw };
+  })();
+  const [assignedTechnician, setAssignedTechnician] = useState(initialTech.choice);
+  const [externalVendor, setExternalVendor] = useState(initialTech.vendor);
   const [cost, setCost] = useState(initialData?.cost !== undefined ? initialData.cost.toString() : '0');
   const [partsReplaced, setPartsReplaced] = useState(initialData?.partsReplaced || '');
   const [notes, setNotes] = useState(initialData?.notes || '');
@@ -55,6 +70,11 @@ export const MaintenanceForm: React.FC<MaintenanceFormProps> = ({
       return;
     }
 
+    if (isITSupportOrAdmin && assignedTechnician === EXTERNAL_CHOICE && !externalVendor.trim()) {
+      setError('Enter the name of the outside repairer or vendor.');
+      return;
+    }
+
     const ast = assets.find(a => a.id === assetId);
     if (!ast) {
       setError('Selected asset record could not be found.');
@@ -70,7 +90,11 @@ export const MaintenanceForm: React.FC<MaintenanceFormProps> = ({
       description: description.trim(),
       startDate,
       expectedCompletion,
-      assignedTechnician: isITSupportOrAdmin ? assignedTechnician : 'IT Repair Pool',
+      assignedTechnician: !isITSupportOrAdmin
+        ? REPAIR_POOL
+        : assignedTechnician === EXTERNAL_CHOICE
+          ? `${EXTERNAL_PREFIX}${externalVendor.trim()}`
+          : assignedTechnician,
       cost: isITSupportOrAdmin ? (parseFloat(cost) || 0) : 0,
       partsReplaced: partsReplaced.trim(),
       notes: notes.trim()
@@ -159,17 +183,30 @@ export const MaintenanceForm: React.FC<MaintenanceFormProps> = ({
           </label>
           <select
             disabled={!isITSupportOrAdmin}
-            value={isITSupportOrAdmin ? assignedTechnician : 'IT Repair Pool'}
+            value={isITSupportOrAdmin ? assignedTechnician : REPAIR_POOL}
             onChange={e => setAssignedTechnician(e.target.value)}
             className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white focus:border-rose-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <option value="IT Repair Pool">🏢 General IT Repair Pool (Unassigned)</option>
+            <option value={REPAIR_POOL}>🏢 General IT Repair Pool (Unassigned)</option>
             {technicians.map(t => (
-              <option key={t.id} value={`${t.fullName} (${t.role})`}>
-                {t.fullName} • {t.role}
+              <option key={t.id} value={t.fullName}>
+                {t.fullName} • {t.role === 'IT_SUPPORT' ? 'IT Support' : 'Admin'}
               </option>
             ))}
+            <option value={EXTERNAL_CHOICE}>Outside repairer / vendor…</option>
           </select>
+          {isITSupportOrAdmin && assignedTechnician === EXTERNAL_CHOICE && (
+            <input
+              type="text"
+              value={externalVendor}
+              onChange={e => setExternalVendor(e.target.value)}
+              maxLength={100}
+              placeholder="Company or person doing the repair"
+              aria-label="Outside repairer or vendor"
+              className="mt-2 w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white focus:border-rose-500 focus:outline-none"
+            />
+          )}
+          <p className="mt-1 text-[11px] text-slate-500">Technicians are the Admin and IT Support people in Staff &amp; Users.</p>
         </div>
       </div>
 

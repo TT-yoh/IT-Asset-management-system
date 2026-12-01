@@ -37,6 +37,8 @@ interface FacilitiesPanelProps {
   onUpdateDepartment: (deptId: string, updatedFields: Partial<Department>) => void;
   onDeleteDepartment: (deptId: string) => Promise<{ success: boolean; error?: string }>;
   onNavigateToTab?: (tab: string) => void;
+  /** Saves a new company name (admins). Shown on asset labels as "Property of …". */
+  onRenameOrganization?: (name: string) => Promise<{ success: boolean; error?: string }>;
 }
 
 export const FacilitiesPanel: React.FC<FacilitiesPanelProps> = ({
@@ -53,7 +55,8 @@ export const FacilitiesPanel: React.FC<FacilitiesPanelProps> = ({
   onRegisterDepartment,
   onUpdateDepartment,
   onDeleteDepartment,
-  onNavigateToTab
+  onNavigateToTab,
+  onRenameOrganization
 }) => {
   const isAdmin = currentUser?.role === 'ADMIN';
   const canManageDepartments = currentUser?.role === 'ADMIN';
@@ -95,9 +98,30 @@ export const FacilitiesPanel: React.FC<FacilitiesPanelProps> = ({
 
   // Toast / notification feedback
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
+  const [isEditingCompany, setIsEditingCompany] = useState(false);
+  const [companyNameDraft, setCompanyNameDraft] = useState(currentOrg.name);
+  const [isSavingCompany, setIsSavingCompany] = useState(false);
   const showToast = (text: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToast({ text, type });
     setTimeout(() => setToast(current => current?.text === text ? null : current), 4000);
+  };
+
+  const handleSaveCompanyName = async () => {
+    const name = companyNameDraft.trim();
+    if (name.length < 2) {
+      showToast('Company name must be at least 2 characters.', 'error');
+      return;
+    }
+    if (!onRenameOrganization) return;
+    setIsSavingCompany(true);
+    const result = await onRenameOrganization(name);
+    setIsSavingCompany(false);
+    if (result.success) {
+      setIsEditingCompany(false);
+      showToast('Company name saved. New labels will use it.');
+    } else {
+      showToast(result.error || 'Could not save the company name.', 'error');
+    }
   };
 
   // --- Branch Modal States ---
@@ -398,6 +422,57 @@ export const FacilitiesPanel: React.FC<FacilitiesPanelProps> = ({
             <p className="text-xs text-slate-400 mt-1 max-w-xl">
               Provision regional offices, assign facility branch managers, and structure departmental cost centers with isolated resource scoping.
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-slate-400 font-medium">Company name:</span>
+              {isEditingCompany ? (
+                <>
+                  <input
+                    type="text"
+                    value={companyNameDraft}
+                    onChange={(e) => setCompanyNameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleSaveCompanyName();
+                      if (e.key === 'Escape') setIsEditingCompany(false);
+                    }}
+                    maxLength={120}
+                    autoFocus
+                    aria-label="Company name"
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white min-w-[16rem] focus:outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCompanyName}
+                    disabled={isSavingCompany}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold disabled:opacity-60"
+                  >
+                    {isSavingCompany ? 'Saving…' : 'Save'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingCompany(false)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="text-white font-semibold">{currentOrg.name}</span>
+                  {isAdmin && onRenameOrganization && (
+                    <button
+                      type="button"
+                      onClick={() => { setCompanyNameDraft(currentOrg.name); setIsEditingCompany(true); }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                      title="Change the company name printed on asset labels and reports"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                      <span>Change</span>
+                    </button>
+                  )}
+                  <span className="text-slate-500">— printed on asset labels as "Property of …"</span>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-3">

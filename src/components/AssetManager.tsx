@@ -41,6 +41,7 @@ import {
   Laptop
 } from 'lucide-react';
 import { QuickScannerModal } from './QuickScannerModal';
+import { NOT_WORKING_STATUSES, RETIRED_STATUSES } from '../lib/asset-status';
 
 export function generateSketchGraph(categoryName: string, name: string): string {
   const normCat = (categoryName || '').toLowerCase();
@@ -123,6 +124,8 @@ export interface AssetManagerProps {
   onBatchDelete?: (assetIds: string[]) => void;
   searchQuery: string;
   initialStatusFilter?: string;
+  /** Branch to pre-select when arriving from a dashboard chart ('ALL' for none). */
+  initialBranchFilter?: string;
   onReportIssue?: (asset: Asset) => void;
   /** True while the first server data load is in flight. */
   isLoading?: boolean;
@@ -155,6 +158,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   onBatchDelete,
   searchQuery,
   initialStatusFilter = 'ALL',
+  initialBranchFilter = 'ALL',
   onReportIssue,
   isLoading = false,
   departments = [],
@@ -167,7 +171,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const [viewMode, setViewMode] = useState<'TABLE' | 'GRID'>('TABLE');
   const [statusFilter, setStatusFilter] = useState<string>(initialStatusFilter);
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
-  const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const [branchFilter, setBranchFilter] = useState<string>(initialBranchFilter);
 
   // Role-Based Access Control (RBAC) & SoD checks
   const isITTeam = currentUser.role === 'ADMIN' || currentUser.role === 'IT_SUPPORT';
@@ -213,6 +217,10 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     }
   }, [initialStatusFilter]);
 
+  useEffect(() => {
+    setBranchFilter(initialBranchFilter || 'ALL');
+  }, [initialBranchFilter]);
+
   // Sorting & pagination state
   const [sortKey, setSortKey] = useState<AssetSortKey | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -226,7 +234,11 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const filteredAssets = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     return assets.filter((asset) => {
-      if (statusFilter !== 'ALL' && asset.status !== statusFilter) return false;
+      if (statusFilter === 'NON_WORKING') {
+        if (!NOT_WORKING_STATUSES.includes(asset.status)) return false;
+      } else if (statusFilter === 'RETIRED') {
+        if (!RETIRED_STATUSES.includes(asset.status)) return false;
+      } else if (statusFilter !== 'ALL' && asset.status !== statusFilter) return false;
       if (categoryFilter !== 'ALL' && asset.categoryId !== categoryFilter) return false;
       if (branchFilter !== 'ALL' && asset.branchId !== branchFilter) return false;
       if (q) {
@@ -625,6 +637,8 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
             className="px-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
           >
             <option value="ALL">All Statuses</option>
+            <option value="NON_WORKING">NOT WORKING (Repair + Damaged)</option>
+            <option value="RETIRED">RETIRED (Deprecated, Sold, Disposed)</option>
             <option value="ACTIVE">ACTIVE</option>
             <option value="REPAIR">REPAIR</option>
             <option value="DAMAGED">DAMAGED</option>
