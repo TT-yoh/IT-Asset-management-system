@@ -728,6 +728,12 @@ assetRouter.put('/:id', requirePermission('assets:update'), asyncHandler(async (
   const newCatName = data.categoryName || data.category_name || prev.category_name;
   const newCost = data.purchaseCost !== undefined ? Number(data.purchaseCost) : prev.purchase_cost;
   const newWarranty = data.warrantyExpiry !== undefined ? (data.warrantyExpiry || null) : prev.warranty_expiry;
+  // Purchase date drives depreciation, so an edit must persist it. Accept only a valid
+  // YYYY-MM-DD date; anything else keeps the stored one.
+  const rawPurchaseDate = String(data.purchaseDate ?? data.purchase_date ?? '').trim().slice(0, 10);
+  const newPurchaseDate = /^\d{4}-\d{2}-\d{2}$/.test(rawPurchaseDate) && !isNaN(new Date(rawPurchaseDate).getTime())
+    ? rawPurchaseDate
+    : prev.purchase_date;
   const newCostSource = data.costSource === 'ESTIMATED' ? 'ESTIMATED' : (data.costSource === 'MANUAL' ? 'MANUAL' : prev.cost_source);
   const newNotes = data.notes !== undefined ? (data.notes || null) : prev.notes;
   const newImage = data.imageUrl !== undefined ? (data.imageUrl || '') : prev.image_url;
@@ -737,7 +743,7 @@ assetRouter.put('/:id', requirePermission('assets:update'), asyncHandler(async (
     UPDATE \`assets\` SET
       \`name\` = ?, \`model\` = ?, \`serial_number\` = ?, \`mac_address\` = ?, \`imei_number\` = ?, \`phone_number\` = ?,
       \`category_id\` = ?, \`category_name\` = ?, \`status\` = ?, \`asset_condition\` = ?,
-      \`purchase_cost\` = ?, \`warranty_expiry\` = ?, \`current_value\` = ?, \`cost_source\` = ?,
+      \`purchase_date\` = ?, \`purchase_cost\` = ?, \`warranty_expiry\` = ?, \`current_value\` = ?, \`cost_source\` = ?,
       \`notes\` = ?, \`image_url\` = ?, ${EXTENDED_ASSET_UPDATE_SQL}, \`version\` = \`version\` + 1
     WHERE \`id\` = ? AND \`org_id\` = ? AND \`version\` = ?;
   `;
@@ -755,6 +761,7 @@ assetRouter.put('/:id', requirePermission('assets:update'), asyncHandler(async (
         newCatName,
         targetStatus,
         updatedCondition,
+        newPurchaseDate,
         newCost,
         newWarranty,
         targetValue,
@@ -785,8 +792,8 @@ assetRouter.put('/:id', requirePermission('assets:update'), asyncHandler(async (
         entityId: assetId,
         entityName: newName,
         changes: {
-          previous: { status: prev.status, condition: prev.asset_condition, value: prev.current_value, version: currentVersion },
-          updated: { status: targetStatus, condition: updatedCondition, value: targetValue, version: currentVersion + 1 }
+          previous: { status: prev.status, condition: prev.asset_condition, value: prev.current_value, purchaseDate: prev.purchase_date, version: currentVersion },
+          updated: { status: targetStatus, condition: updatedCondition, value: targetValue, purchaseDate: newPurchaseDate, version: currentVersion + 1 }
         },
         ipAddress
       });

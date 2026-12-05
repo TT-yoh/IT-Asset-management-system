@@ -143,6 +143,18 @@ async function main() {
       assertEqual(parseSpecs(row.specs), { cpu: 'Intel Core i9', ramGb: 64 }, 'specs replaced');
     });
 
+    await step('2b. Editing the purchase date saves it; an invalid date keeps the old one', async () => {
+      let before = await fetchAsset(assetId);
+      let res = await api('PUT', `/api/assets/${assetId}`, { baseVersion: before.version, purchaseDate: '2026-05-15' });
+      if (res.status !== 200) throw new Error(`update returned ${res.status}: ${JSON.stringify(res.data)}`);
+      assertEqual(String((await fetchAsset(assetId)).purchase_date).slice(0, 10), '2026-05-15', 'purchase date changed');
+
+      before = await fetchAsset(assetId);
+      res = await api('PUT', `/api/assets/${assetId}`, { baseVersion: before.version, purchaseDate: 'not-a-date' });
+      if (res.status !== 200) throw new Error(`update returned ${res.status}: ${JSON.stringify(res.data)}`);
+      assertEqual(String((await fetchAsset(assetId)).purchase_date).slice(0, 10), '2026-05-15', 'invalid date ignored');
+    });
+
     await step('3. Switching to owned clears the lease date; empty values clear fields', async () => {
       const before = await fetchAsset(assetId);
       const { status, data } = await api('PUT', `/api/assets/${assetId}`, {
