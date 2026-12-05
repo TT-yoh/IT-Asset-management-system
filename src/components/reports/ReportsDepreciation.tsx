@@ -8,8 +8,51 @@ import {
   LineChart, Line
 } from 'recharts';
 import { Asset } from '../../types';
-import { calculateDepreciation } from '../../lib/report-service';
 import { ReportExport } from '../ReportExport';
+
+// Same model as the rest of the app (dashboard forecast, asset detail): 3-year life, 10% residual.
+const USEFUL_LIFE_YEARS = 3;
+const SALVAGE_FACTOR = 0.1;
+const CURRENT_YEAR = new Date().getFullYear();
+
+/** Whole months from purchase to asOf, or null when the purchase date is missing/invalid. */
+function ageInMonths(purchaseDate: string | undefined, asOf: Date): number | null {
+  const p = purchaseDate ? new Date(purchaseDate) : null;
+  if (!p || isNaN(p.getTime())) return null;
+  let months = (asOf.getFullYear() - p.getFullYear()) * 12 + (asOf.getMonth() - p.getMonth());
+  if (asOf.getDate() < p.getDate()) months -= 1;
+  return Math.max(0, months);
+}
+
+/** The current fiscal year is valued as of today; any later year as of its year end. */
+function fiscalYearAsOf(year: number): Date {
+  const now = new Date();
+  return year <= now.getFullYear() ? now : new Date(year, 11, 31);
+}
+
+function depreciateAsOf(asset: Asset, method: 'STRAIGHT_LINE' | 'DOUBLE_DECLINING', asOf: Date) {
+  const cost = Math.max(0, Number(asset.purchaseCost) || 0);
+  const salvage = cost * SALVAGE_FACTOR;
+  const months = ageInMonths(asset.purchaseDate, asOf) ?? 0;
+  let book: number;
+  let annual: number;
+  if (method === 'STRAIGHT_LINE') {
+    annual = (cost - salvage) / USEFUL_LIFE_YEARS;
+    book = Math.max(salvage, cost - Math.min(cost - salvage, (annual / 12) * months));
+  } else {
+    // Double declining balance, pro-rated by month within the current year.
+    const rate = 2 / USEFUL_LIFE_YEARS;
+    book = cost;
+    for (let y = 0; y < Math.floor(months / 12); y++) book = Math.max(salvage, book - book * rate);
+    annual = Math.min(book - salvage, book * rate);
+    book = Math.max(salvage, book - book * rate * ((months % 12) / 12));
+  }
+  return {
+    annualDepreciation: Math.round(Math.max(0, annual)),
+    accumulatedDepreciation: Math.round(cost - book),
+    bookValue: Math.round(book)
+  };
+}
 
 interface ReportsDepreciationProps {
   onBack: () => void;
@@ -24,7 +67,7 @@ export default function ReportsDepreciationPage({
 }: ReportsDepreciationProps) {
   const [selectedBranch, setSelectedBranch] = useState<string>('ALL');
   const [deprMethod, setDeprMethod] = useState<'STRAIGHT_LINE' | 'DOUBLE_DECLINING'>('STRAIGHT_LINE');
-  const [fiscalYear, setFiscalYear] = useState<string>('2026');
+  const [fiscalYear, setFiscalYear] = useState<string>(String(CURRENT_YEAR));
 
   const branchOptions = useMemo(() => {
     if (branches && branches.length > 0) return branches;
@@ -56,21 +99,25 @@ export default function ReportsDepreciationPage({
     let totalAccumulated = 0;
     let totalBookValue = 0;
     let combinedAge = 0;
+    let datedCount = 0;
 
-    const currentYear = parseInt(fiscalYear);
+    const fyAsOf = fiscalYearAsOf(parseInt(fiscalYear));
 
     // Group items by category
     const categoryGroups: Record<string, any[]> = {};
 
     filtered.forEach(asset => {
-      const calc = calculateDepreciation(asset, deprMethod, 5, 0.1);
-      totalPurchaseValue += asset.purchaseCost;
+      const calc = depreciateAsOf(asset, deprMethod, fyAsOf);
+      totalPurchaseValue += asset.purchaseCost || 0;
       totalAccumulated += calc.accumulatedDepreciation;
       totalBookValue += calc.bookValue;
 
-      const pYear = new Date(asset.purchaseDate).getFullYear();
-      const age = Math.max(0, currentYear - pYear);
-      combinedAge += age;
+      const months = ageInMonths(asset.purchaseDate, fyAsOf);
+      const age = months === null ? 0 : parseFloat((months / 12).toFixed(1));
+      if (months !== null) {
+        combinedAge += months / 12;
+        datedCount += 1;
+      }
 
       const cat = asset.categoryName || 'General';
       if (!categoryGroups[cat]) {
@@ -84,49 +131,22 @@ export default function ReportsDepreciationPage({
       });
     });
 
-    const averageAge = filtered.length > 0 ? parseFloat((combinedAge / filtered.length).toFixed(1)) : 2.5;
+    const averageAge = datedCount > 0 ? parseFloat((combinedAge / datedCount).toFixed(1)) : 0;
 
-    // Build trend chart data
+    // Build trend chart data: the selected fiscal year, then the four year-ends after it.
+    const baseYear = parseInt(fiscalYear);
     const trendChart = [];
     for (let yrOffset = 0; yrOffset < 5; yrOffset++) {
+      const asOf = fiscalYearAsOf(baseYear + yrOffset);
       let cumulativeBookValue = 0;
       let cumulativeDepreciation = 0;
-
       filtered.forEach(asset => {
-        // Run projection
-        const pYear = new Date(asset.purchaseDate).getFullYear();
-        const futureAge = Math.max(0, (currentYear - pYear) + yrOffset);
-        
-        // Simulating Straight line vs Double declining trend projection
-        let depAccum = 0;
-        const cost = asset.purchaseCost;
-        const salvage = cost * 0.1;
-
-        if (deprMethod === 'STRAIGHT_LINE') {
-          const annual = (cost - salvage) / 5;
-          depAccum = Math.min(cost - salvage, annual * futureAge);
-        } else {
-          const rate = 2 / 5;
-          let tempVal = cost;
-          for (let k = 0; k < futureAge; k++) {
-            const depAmt = tempVal * rate;
-            if (tempVal - depAmt < salvage) {
-              depAccum += (tempVal - salvage);
-              tempVal = salvage;
-              break;
-            } else {
-              depAccum += depAmt;
-              tempVal -= depAmt;
-            }
-          }
-        }
-
-        cumulativeBookValue += Math.max(salvage, cost - depAccum);
-        cumulativeDepreciation += depAccum;
+        const calc = depreciateAsOf(asset, deprMethod, asOf);
+        cumulativeBookValue += calc.bookValue;
+        cumulativeDepreciation += calc.accumulatedDepreciation;
       });
-
       trendChart.push({
-        year: String(currentYear + yrOffset),
+        year: String(baseYear + yrOffset),
         'Book Value': Math.round(cumulativeBookValue),
         'Accumulated Depreciation': Math.round(cumulativeDepreciation)
       });
@@ -214,8 +234,8 @@ export default function ReportsDepreciationPage({
               onChange={(e) => setDeprMethod(e.target.value as any)}
               className="w-full bg-slate-950 text-slate-300 text-xs font-medium border border-slate-800 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2.5"
             >
-              <option value="STRAIGHT_LINE">Straight-Line Method (15% p.a.)</option>
-              <option value="DOUBLE_DECLINING">Double Declining Balance Method (DDB 40%)</option>
+              <option value="STRAIGHT_LINE">Straight-Line Method (3-yr life, 10% residual)</option>
+              <option value="DOUBLE_DECLINING">Double Declining Balance Method (67% p.a.)</option>
             </select>
           </div>
 
@@ -227,9 +247,10 @@ export default function ReportsDepreciationPage({
               onChange={(e) => setFiscalYear(e.target.value)}
               className="w-full bg-slate-950 text-slate-300 text-xs font-medium border border-slate-800 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2.5"
             >
-              <option value="2026">FY 2026 (Current)</option>
-              <option value="2027">FY 2027 (Forecast)</option>
-              <option value="2028">FY 2028 (Forecast)</option>
+              {[0, 1, 2].map(k => {
+                const y = CURRENT_YEAR + k;
+                return <option key={y} value={String(y)}>FY {y} ({k === 0 ? 'Current' : 'Forecast'})</option>;
+              })}
             </select>
           </div>
         </div>
@@ -257,7 +278,7 @@ export default function ReportsDepreciationPage({
         <div className="p-4 rounded-xl bg-slate-900/40 border border-slate-800 flex flex-col justify-between">
           <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Accumulated Depreciation</span>
           <span className="text-base font-bold text-rose-400 font-mono mt-1">
-            -${reportData.totalAccumulated.toLocaleString()}
+            {reportData.totalAccumulated > 0 ? '-' : ''}${reportData.totalAccumulated.toLocaleString()}
           </span>
           <span className="text-[9px] text-rose-500/80 mt-1">Devalued lifetime wear</span>
         </div>
@@ -335,7 +356,7 @@ export default function ReportsDepreciationPage({
 
                 <div className="flex items-center space-x-6 text-[11px] font-mono font-bold text-slate-400">
                   <div>Cost: <span className="text-slate-100">${catPurchaseTotal.toLocaleString()}</span></div>
-                  <div>Accum Depr: <span className="text-rose-400">-${catDepTotal.toLocaleString()}</span></div>
+                  <div>Accum Depr: <span className="text-rose-400">{catDepTotal > 0 ? "-" : ""}${catDepTotal.toLocaleString()}</span></div>
                   <div>Book Value: <span className="text-emerald-400">${catBookTotal.toLocaleString()}</span></div>
                 </div>
               </div>
@@ -365,7 +386,7 @@ export default function ReportsDepreciationPage({
                           <td className="p-3 text-right text-slate-300">{item.ageYears}</td>
                           <td className="p-3 text-right font-mono text-slate-300">${item.purchaseCost.toLocaleString()}</td>
                           <td className="p-3 text-right font-mono text-rose-400/80">${item.calculated.annualDepreciation.toLocaleString()}</td>
-                          <td className="p-3 text-right font-mono text-rose-400">-${item.calculated.accumulatedDepreciation.toLocaleString()}</td>
+                          <td className="p-3 text-right font-mono text-rose-400">{item.calculated.accumulatedDepreciation > 0 ? "-" : ""}${item.calculated.accumulatedDepreciation.toLocaleString()}</td>
                           <td className="p-3 text-right font-mono text-emerald-300 font-bold">${item.calculated.bookValue.toLocaleString()}</td>
                         </tr>
                       ))}

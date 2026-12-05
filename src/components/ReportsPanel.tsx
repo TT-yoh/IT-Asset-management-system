@@ -318,7 +318,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({
           </div>
           <div className="p-4 rounded-xl bg-slate-900/40 border border-slate-800">
             <div className="text-[10px] text-slate-500 font-bold uppercase">Average Repair Window</div>
-            <div className="text-lg font-bold text-indigo-300 mt-1">{analysis.averageRepairTime} hours</div>
+            <div className="text-lg font-bold text-indigo-300 mt-1">{analysis.averageRepairTime === null ? "No completed repairs" : `${analysis.averageRepairTime} hours`}</div>
           </div>
           <div className="p-4 rounded-xl bg-slate-900/40 border border-slate-800">
             <div className="text-[10px] text-slate-500 font-bold uppercase">Preventive Routine Cost</div>

@@ -65,7 +65,8 @@ export default function ReportsDashboardPage({
     const filteredMaint = maintenances.filter(m => {
       const asset = assets.find(a => a.id === m.assetId);
       if (!asset) return false;
-      const matchBranch = selectedBranch === 'ALL' || asset.branchId === selectedBranch;
+      // The branch filter holds a branch name (see availableBranches), so match it like the asset filter does.
+      const matchBranch = selectedBranch === 'ALL' || asset.branchId === selectedBranch || asset.branchName === selectedBranch;
       const matchDept = selectedDept === 'ALL' || (asset as any).departmentId === selectedDept;
       return matchBranch && matchDept;
     });
@@ -75,11 +76,12 @@ export default function ReportsDashboardPage({
     const totalCount = filteredAssets.length;
     const totalMaintCost = filteredMaint.reduce((sum, m) => sum + (m.cost || 0), 0);
 
-    const ages = filteredAssets.map(a => {
-      const year = new Date(a.purchaseDate).getFullYear();
-      return Math.max(0, new Date().getFullYear() - year);
-    });
-    const avgAge = ages.length > 0 ? parseFloat((ages.reduce((sum, age) => sum + age, 0) / ages.length).toFixed(1)) : 2.5;
+    // Only devices with a valid purchase date count, so a missing date can't make the average NaN.
+    const ages = filteredAssets
+      .map(a => new Date(a.purchaseDate).getFullYear())
+      .filter(year => !isNaN(year))
+      .map(year => Math.max(0, new Date().getFullYear() - year));
+    const avgAge = ages.length > 0 ? parseFloat((ages.reduce((sum, age) => sum + age, 0) / ages.length).toFixed(1)) : 0;
 
     // Expirations
     const now = new Date();
@@ -94,8 +96,9 @@ export default function ReportsDashboardPage({
     // Overdue maintenance
     const overdueMaint = filteredMaint.filter(m => {
       if (m.status === 'COMPLETED' || m.status === 'CANCELLED') return false;
-      const sched = new Date(m.startDate);
-      return sched < now;
+      // Overdue = past the expected completion date, not merely started.
+      const due = new Date(m.expectedCompletion || m.startDate);
+      return !isNaN(due.getTime()) && due < now;
     }).length;
 
     setKpis({
@@ -183,7 +186,6 @@ export default function ReportsDashboardPage({
     setBudgetVsSpending(
       Object.entries(categorySpending).slice(0, 6).map(([category, spent]) => ({
         category,
-        Budget: Math.round(spent * 1.15),
         Spent: Math.round(spent)
       }))
     );
@@ -202,11 +204,6 @@ export default function ReportsDashboardPage({
         msg: `${warrantyExpiring} hardware warranties are expiring within 12 months.`
       });
     }
-    // Budget alert
-    newAlerts.push({
-      type: 'INFO',
-      msg: 'Datacenter category budget has reached 91% capacity. Restrict new hardware orders.'
-    });
 
     setAlerts(newAlerts);
 
@@ -506,7 +503,7 @@ export default function ReportsDashboardPage({
         {/* Chart 6: Budget vs spending (area) */}
         <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800/80">
           <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-4">
-            Budget vs Spending Utilization
+            Purchase Spend by Category
           </h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -524,7 +521,6 @@ export default function ReportsDashboardPage({
                   formatter={(val: any) => [`$${Number(val).toLocaleString()}`, 'Amount']}
                 />
                 <Legend verticalAlign="top" height={36} />
-                <Area type="monotone" dataKey="Budget" stroke="#4f46e5" fill="#4f46e5" fillOpacity={0.05} strokeWidth={2} />
                 <Area type="monotone" dataKey="Spent" stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.15} strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
