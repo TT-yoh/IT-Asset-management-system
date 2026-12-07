@@ -67,10 +67,10 @@ export const ReportExport: React.FC<ReportExportProps> = ({
 
   const handleCSVExport = () => {
     if (!data || data.length === 0) return;
+    // Encoded once: encoding the data URI a second time put "%20" and "%2C" into the file.
     const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent(buildCsv());
-    const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', csvContent);
     const cleanName = filename.replace(/(\.csv)+$/i, '');
     link.setAttribute('download', `${cleanName}.csv`);
     document.body.appendChild(link);

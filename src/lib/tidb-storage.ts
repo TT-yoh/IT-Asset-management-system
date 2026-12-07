@@ -347,6 +347,7 @@ export const mapCheckoutToTiDBRow = (chk: CheckoutRecord) => ({
   assetId: chk.assetId,
   checkedOutToUserId: chk.checkedOutToUserId,
   expectedReturnDate: chk.expectedReturnDate || null,
+  targetBranchId: chk.targetBranchId || undefined,
   asset_id: chk.assetId,
   asset_code: chk.assetCode,
   asset_name: chk.assetName,

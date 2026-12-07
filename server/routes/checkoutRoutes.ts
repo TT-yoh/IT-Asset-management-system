@@ -120,6 +120,23 @@ checkoutRouter.post('/', requirePermission('checkouts:create'), idempotent(), as
     toUserName = targetUser.full_name;
   }
 
+  // Optional move to the recipient's branch (Quick Assign: the device goes where the person
+  // works). Only staff who assign to others may move it, and only to a branch of this org.
+  let targetBranch: { id: string; name: string } | null = null;
+  const requestedBranchId = typeof data.targetBranchId === 'string' ? data.targetBranchId.trim() : '';
+  if (role !== 'USER' && requestedBranchId && requestedBranchId !== asset.branch_id) {
+    const branchRows = await query<any>(
+      'SELECT `id`, `name` FROM `branches` WHERE `id` = ? AND `org_id` = ? LIMIT 1;',
+      [requestedBranchId, orgId]
+    );
+    if (branchRows.length === 0) {
+      res.status(400).json({ error: 'The branch to move this device to does not exist in your organization.', code: 'INVALID_BRANCH' });
+      return;
+    }
+    targetBranch = { id: branchRows[0]!.id, name: branchRows[0]!.name };
+  }
+  const checkoutBranchId = targetBranch ? targetBranch.id : (asset.branch_id || null);
+
   const chkId = (data.id && typeof data.id === 'string' && /^[a-zA-Z0-9_-]{3,64}$/.test(data.id)) ? data.id : crypto.randomUUID();
   let assetVersion: number | undefined;
 
@@ -148,7 +165,7 @@ checkoutRouter.post('/', requirePermission('checkouts:create'), idempotent(), as
       await tx(insertSql, [
         chkId,
         orgId,
-        asset.branch_id || null,
+        checkoutBranchId,
         asset.id,
         asset.asset_code,
         asset.name,
@@ -163,10 +180,15 @@ checkoutRouter.post('/', requirePermission('checkouts:create'), idempotent(), as
       // Update asset assignment atomically ensuring asset is currently unassigned. Bump the
       // version too: assigning changes the asset, so an edit based on the earlier version
       // must be refused rather than silently overwrite the new holder.
-      const assignResult = await tx(
-        'UPDATE `assets` SET `assigned_to_user_id` = ?, `assigned_to_user_name` = ?, `assigned_at` = NOW(), `version` = `version` + 1 WHERE `id` = ? AND (`assigned_to_user_id` IS NULL OR `assigned_to_user_id` = "");',
-        [toUserId, toUserName, asset.id]
-      );
+      const assignResult = targetBranch
+        ? await tx(
+            'UPDATE `assets` SET `assigned_to_user_id` = ?, `assigned_to_user_name` = ?, `assigned_at` = NOW(), `branch_id` = ?, `branch_name` = ?, `version` = `version` + 1 WHERE `id` = ? AND (`assigned_to_user_id` IS NULL OR `assigned_to_user_id` = "");',
+            [toUserId, toUserName, targetBranch.id, targetBranch.name, asset.id]
+          )
+        : await tx(
+            'UPDATE `assets` SET `assigned_to_user_id` = ?, `assigned_to_user_name` = ?, `assigned_at` = NOW(), `version` = `version` + 1 WHERE `id` = ? AND (`assigned_to_user_id` IS NULL OR `assigned_to_user_id` = "");',
+            [toUserId, toUserName, asset.id]
+          );
 
       const affected = (assignResult as any)?.affectedRows ?? (Array.isArray(assignResult) ? (assignResult as any)[0]?.affectedRows : undefined);
       if (affected !== undefined && affected === 0) {
@@ -194,7 +216,8 @@ checkoutRouter.post('/', requirePermission('checkouts:create'), idempotent(), as
           assetCode: asset.asset_code,
           assignedToUserId: toUserId,
           assignedToUserName: toUserName,
-          expectedReturnDate: data.expectedReturnDate
+          expectedReturnDate: data.expectedReturnDate,
+          ...(targetBranch ? { movedFromBranchId: asset.branch_id || null, movedToBranchId: targetBranch.id, movedToBranchName: targetBranch.name } : {})
         },
         ipAddress
       });

@@ -89,16 +89,10 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({
   const [branchFilter, setBranchFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
-  const { confirm } = useFeedback();
-  // Feedback Toast state
-  const [toastMsg, setToastMsg] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
-
-  const showToast = (text: string, type: 'success' | 'error' | 'info' = 'success') => {
-    setToastMsg({ text, type });
-    setTimeout(() => {
-      setToastMsg(current => current?.text === text ? null : current);
-    }, 4500);
-  };
+  const { confirm, toast } = useFeedback();
+  // Use the app-wide toast: it sits above modals, so an error from a form (for example a
+  // duplicate email when adding staff) is visible while that form is still open.
+  const showToast = (text: string, type: 'success' | 'error' | 'info' = 'success') => toast(text, type);
 
   // Invitation Modal State
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -529,35 +523,6 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Toast Notification Banner */}
-      {toastMsg && (
-        <div className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center justify-between border shadow-lg animate-in fade-in slide-in-from-top-2 duration-200 ${
-          toastMsg.type === 'error'
-            ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-            : toastMsg.type === 'info'
-            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-            : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-        }`}>
-          <div className="flex items-center gap-2.5">
-            {toastMsg.type === 'error' ? (
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            ) : toastMsg.type === 'info' ? (
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            )}
-            <span>{toastMsg.text}</span>
-          </div>
-          <button 
-            onClick={() => setToastMsg(null)} 
-            className="text-slate-400 hover:text-white p-1 rounded-lg transition"
-            aria-label="Dismiss message"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* Top Banner & KPI Stat Cards */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 shadow-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">

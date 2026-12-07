@@ -433,10 +433,6 @@ assetRouter.post('/bulk', express.json({ limit: '5mb' }), requirePermission('ass
         if (r.serial) existingSerials.add(r.serial);
       }
 
-      // 3. Sequence counter for auto-generating omitted tags
-      const countRows = await tx<any>('SELECT COUNT(*) as cnt FROM `assets` WHERE `org_id` = ?;', [orgId]);
-      let nextSeqCounter = (countRows[0]?.cnt || 0) + 1;
-
       const validRows: any[][] = [];
 
       for (let i = 0; i < rawAssets.length; i++) {
@@ -488,7 +484,8 @@ assetRouter.post('/bulk', express.json({ limit: '5mb' }), requirePermission('ass
         // Asset tag generation or validation
         let assetCode = String(item.assetCode || item.asset_code || '').trim();
         if (!assetCode) {
-          assetCode = `OMNI-TAG-${String(nextSeqCounter++).padStart(5, '0')}`;
+          // Same sequence as single enrolment (ORG-CAT-00001); a reserved number is never reused.
+          assetCode = (await issueNextAssetTag(orgId, targetCat.id, targetCat.name, { reserve: true })).tag;
         }
 
         const cleanCode = assetCode.toLowerCase();
@@ -533,8 +530,8 @@ assetRouter.post('/bulk', express.json({ limit: '5mb' }), requirePermission('ass
         // Calculate currentValue using shared/finance.ts if omitted
         let currentValue = Number(item.currentValue ?? item.current_value);
         if (isNaN(currentValue) || currentValue <= 0) {
-          const usefulMonths = Math.max(12, (targetCat.depreciation_years || 3) * 12);
-          currentValue = calculateStraightLineDepreciation(purchaseCost, purchaseDate, { usefulLifeMonths: usefulMonths }).bookValue;
+          // Same 36-month rule as the asset form, dashboard and reports.
+          currentValue = calculateStraightLineDepreciation(purchaseCost, purchaseDate).bookValue;
         }
 
         const costSource = (item.costSource || item.cost_source) === 'ESTIMATED' ? 'ESTIMATED' : 'MANUAL';

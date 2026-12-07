@@ -325,7 +325,13 @@ function AppShell() {
         notifications={notifications.filter(n => !n.orgId || n.orgId === currentOrg.id)}
         onMarkNotificationsRead={() => markAllAsRead(currentOrg.id)}
         searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
+        onSearchChange={(query: string) => {
+          setSearchQuery(query);
+          // These pages have no list to filter, so show the results in the asset list.
+          if (query.trim() && ['dashboard', 'budget', 'audit'].includes(activeTab)) {
+            navigateToTab('assets');
+          }
+        }}
         // The settings window saves profile and 2FA changes through its own routes.
         onUpdateUser={handleApplySavedUser}
         onToggleMobileMenu={() => setIsMobileMenuOpen(!isMobileMenuOpen)}

@@ -1238,10 +1238,14 @@ export const AssetUpsertModal: React.FC<AssetUpsertModalProps> = ({
                       {isPhoneOrTablet
                         ? 'Manufacturer Serial Number (Optional for mobile phones)'
                         : isNetworking
-                          ? 'Chassis Serial Number (Optional)'
+                          // Required for network gear (shared/asset-fields isSerialRequired), so never say "Optional".
+                          ? 'Chassis Serial Number (S/N)'
                           : isPeripheral
                             ? 'Manufacturer Serial # (Optional - tracked by Asset Tag)'
                             : 'Manufacturer Serial Number (S/N)'}
+                      {!editingAsset && isSerialRequired(formData.categoryId, formData.categoryName) && (
+                        <span className="text-rose-400"> *</span>
+                      )}
                     </label>
                     <input
                       type="text"

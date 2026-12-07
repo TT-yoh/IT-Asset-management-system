@@ -112,24 +112,25 @@ export const MaintenancePanel: React.FC<MaintenancePanelProps> = ({
   const handleExportCSV = () => {
     const headers = ['ID', 'Asset Code', 'Asset Name', 'Type', 'Status', 'Priority', 'Reported By', 'Assigned Tech', 'Start Date', 'Expected Completion', 'Cost', 'Parts Replaced'];
     const rows = filteredRecords.map(m => [
+      // Raw values: escapeCsvRow adds the quotes where a cell needs them.
       m.id,
-      `"${m.assetCode}"`,
-      `"${m.assetName}"`,
+      m.assetCode,
+      m.assetName,
       m.type,
       m.status,
       m.priority || 'MEDIUM',
-      `"${m.reportedBy}"`,
-      `"${m.assignedTechnician}"`,
+      m.reportedBy,
+      m.assignedTechnician,
       m.startDate,
       m.expectedCompletion,
       m.cost || 0,
-      `"${m.partsReplaced || ''}"`
+      m.partsReplaced || ''
     ]);
 
+    // Encoded once: encoding the data URI a second time put "%20" and "%2C" into the file.
     const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent([escapeCsvRow(headers), ...rows.map(e => escapeCsvRow(e))].join('\n'));
-    const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', csvContent);
     link.setAttribute('download', `maintenance_repairs_log_${today}.csv`);
     document.body.appendChild(link);
     link.click();

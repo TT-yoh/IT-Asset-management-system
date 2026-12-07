@@ -256,17 +256,18 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   // Handle Export CSV (File 7 requirement)
   const handleExportCSV = () => {
     const headers = ['Record ID', 'Asset Code', 'Asset Name', 'Checked Out To', 'Checked Out By Admin', 'Checkout Date', 'Expected Return', 'Return Date', 'Status', 'Reason', 'Return Condition'];
+    // Raw values: escapeCsvRow adds the quotes where a cell needs them (pre-quoting doubled them).
     const rows = filteredCheckouts.map(c => [
-      `"${c.id}"`,
-      `"${c.assetCode}"`,
-      `"${c.assetName}"`,
-      `"${c.checkedOutToUserName}"`,
-      `"${c.checkedOutBy}"`,
+      c.id,
+      c.assetCode,
+      c.assetName,
+      c.checkedOutToUserName,
+      c.checkedOutBy,
       c.checkedOutAt,
       c.expectedReturnDate,
       c.checkedInAt || 'Active',
       c.status,
-      `"${c.reason || ''}"`,
+      c.reason || '',
       c.returnCondition || 'N/A'
     ]);
     const csvContent = [escapeCsvRow(headers), ...rows.map(r => escapeCsvRow(r))].join('\n');

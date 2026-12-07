@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Branch, Department, Organization, User, Asset } from '../types';
+import { useFeedback } from '../context/FeedbackContext';
 import { 
   Building2, 
   MapPin, 
@@ -97,14 +98,12 @@ export const FacilitiesPanel: React.FC<FacilitiesPanelProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
 
   // Toast / notification feedback
-  const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
+  // App-wide toast: it sits above modals, so errors from an open form are visible.
+  const { toast: feedbackToast } = useFeedback();
   const [isEditingCompany, setIsEditingCompany] = useState(false);
   const [companyNameDraft, setCompanyNameDraft] = useState(currentOrg.name);
   const [isSavingCompany, setIsSavingCompany] = useState(false);
-  const showToast = (text: string, type: 'success' | 'error' | 'info' = 'success') => {
-    setToast({ text, type });
-    setTimeout(() => setToast(current => current?.text === text ? null : current), 4000);
-  };
+  const showToast = (text: string, type: 'success' | 'error' | 'info' = 'success') => feedbackToast(text, type);
 
   const handleSaveCompanyName = async () => {
     const name = companyNameDraft.trim();
@@ -391,20 +390,6 @@ export const FacilitiesPanel: React.FC<FacilitiesPanelProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Toast Feedback */}
-      {toast && (
-        <div className={`fixed top-5 right-5 z-50 p-4 rounded-2xl border shadow-2xl flex items-center gap-3 text-xs font-semibold animate-in fade-in slide-in-from-top-4 duration-200 ${
-          toast.type === 'error'
-            ? 'bg-rose-950/90 border-rose-500/40 text-rose-200'
-            : toast.type === 'info'
-              ? 'bg-sky-950/90 border-sky-500/40 text-sky-200'
-              : 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200'
-        }`}>
-          {toast.type === 'error' ? <AlertCircle className="w-4 h-4 text-rose-400" /> : <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-          <span>{toast.text}</span>
-        </div>
-      )}
-
       {/* Header Banner */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 relative overflow-hidden backdrop-blur-xl shadow-xl">
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-indigo-500 via-emerald-400 to-cyan-400" />

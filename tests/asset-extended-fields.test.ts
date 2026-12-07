@@ -220,7 +220,53 @@ async function main() {
       assertEqual(row.manufacturer, null, 'manufacturer empty');
       assertEqual(row.specs, null, 'specs empty');
     });
+
+    await step('7. Bulk import without tags issues company-sequence tags and the 36-month book value', async () => {
+      const { status, data } = await api(
+        'POST',
+        '/api/assets/bulk',
+        {
+          assets: [
+            { name: 'Bulk Laptop One', categoryId: 'cat-lap', categoryName: 'Laptops & Ultrabooks', branchId: tenant!.branchId, serialNumber: `SN-BLK1-${suffix}`, purchaseCost: 900, purchaseDate: '2020-01-01' },
+            { name: 'Bulk Laptop Two', categoryId: 'cat-lap', categoryName: 'Laptops & Ultrabooks', branchId: tenant!.branchId, serialNumber: `SN-BLK2-${suffix}`, purchaseCost: 600, purchaseDate: '2020-01-01' }
+          ]
+        },
+        { 'Idempotency-Key': `ext-bulk-${suffix}` }
+      );
+      if (status !== 201 && status !== 200) throw new Error(`bulk returned ${status}: ${JSON.stringify(data)}`);
+      const list = await api('GET', '/api/assets');
+      const rows = (list.data.assets as any[]).filter((a) => a.name.startsWith('Bulk Laptop'));
+      rows.forEach((r) => tenant!.registerId('asset', r.id));
+      assertEqual(rows.length, 2, 'both rows imported');
+      const tags = rows.map((r) => r.asset_code);
+      if (!tags.every((t) => /^[A-Z0-9]{2,5}-LPT-\d{5}$/.test(t))) throw new Error(`tags not in company sequence: ${tags.join(', ')}`);
+      if (new Set(tags).size !== 2) throw new Error(`tags not unique: ${tags.join(', ')}`);
+      // Bought over 36 months ago: fully depreciated to the 10% residual value.
+      assertEqual(rows.map((r) => Number(r.current_value)).sort((a, b) => a - b), [60, 90], 'book values');
+    });
+
+    await step('8. A checkout can move the asset to the recipient\'s branch; a foreign branch is refused', async () => {
+      const plainId = `${assetId}-plain`;
+      const branch = await api('POST', '/api/branches', { name: `Ext Second Branch ${suffix}`, code: `X2-${suffix.slice(0, 4)}`, city: 'Gweru', country: 'Zimbabwe' });
+      if (branch.status !== 201 && branch.status !== 200) throw new Error(`branch create returned ${branch.status}: ${JSON.stringify(branch.data)}`);
+      const secondBranchId = branch.data?.id || branch.data?.branch?.id;
+      if (!secondBranchId) throw new Error(`no branch id returned: ${JSON.stringify(branch.data)}`);
+      tenant!.registerId('branch', secondBranchId);
+
+      const refused = await api('POST', '/api/checkouts', { assetId: plainId, checkedOutToUserId: tenant!.adminUser.id, targetBranchId: otherTenant!.branchId }, { 'Idempotency-Key': `ext-chk-bad-${suffix}` });
+      assertEqual(refused.status, 400, 'foreign branch status');
+      assertEqual(refused.data?.code, 'INVALID_BRANCH', 'foreign branch code');
+      assertEqual((await fetchAsset(plainId)).assigned_to_user_id, null, 'nothing assigned after refusal');
+
+      const moved = await api('POST', '/api/checkouts', { assetId: plainId, checkedOutToUserId: tenant!.adminUser.id, targetBranchId: secondBranchId }, { 'Idempotency-Key': `ext-chk-ok-${suffix}` });
+      if (moved.status !== 201) throw new Error(`checkout returned ${moved.status}: ${JSON.stringify(moved.data)}`);
+      tenant!.registerId('checkout', moved.data.id);
+      const row = await fetchAsset(plainId);
+      assertEqual(row.branch_id, secondBranchId, 'asset moved to the recipient branch');
+      assertEqual(row.assigned_to_user_id, tenant!.adminUser.id, 'asset assigned');
+    });
   } finally {
+    if (tenant) await query('DELETE FROM `asset_tag_counters` WHERE `org_id` = ?;', [tenant.orgId]).catch(() => undefined);
     if (tenant) await tenant.teardown().catch((err: any) => console.warn('Teardown notice:', err?.message));
     if (otherTenant) await otherTenant.teardown().catch((err: any) => console.warn('Teardown notice:', err?.message));
     await new Promise((resolve) => server.close(resolve));

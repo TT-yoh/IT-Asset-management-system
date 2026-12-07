@@ -128,6 +128,8 @@ export interface CheckoutRecord {
   status: CheckoutStatus;
   notes?: string;
   version?: number;
+  /** Sent with a new checkout only: move the asset to this branch (the person's), e.g. Quick Assign. */
+  targetBranchId?: string;
 }
 
 export interface MaintenanceRecord {

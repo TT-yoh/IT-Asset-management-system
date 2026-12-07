@@ -3,6 +3,7 @@ import { Asset, Branch, AssetCategory, Organization, AssetStatus } from '../../t
 import ExcelJS from 'exceljs';
 import Papa from 'papaparse';
 import { calculateStraightLineDepreciation } from '../../../shared/finance';
+import { categoryTagCode, GENERAL_CATEGORY_CODE } from '../../../shared/asset-tags';
 import { RESYNC_EVENT } from '../../lib/tidb-storage';
 import { 
   Upload, 
@@ -120,6 +121,8 @@ export const ImportAssetsModal: React.FC<ImportAssetsModalProps> = ({
   const [selectedSheet, setSelectedSheet] = useState<string>('');
   const [rawHeaders, setRawHeaders] = useState<string[]>([]);
   const [rawRows, setRawRows] = useState<Record<string, any>[]>([]);
+  // Rows with no branch in the file go here (most files have no branch column).
+  const [defaultBranchId, setDefaultBranchId] = useState<string>(branches[0]?.id || '');
 
   // Mapping state
   const [mapping, setMapping] = useState<ColumnMapping>({
@@ -396,7 +399,12 @@ export const ImportAssetsModal: React.FC<ImportAssetsModalProps> = ({
     if (!name) errors.push('Device Name is required');
 
     const rawCategory = String(row[mapping.category] || '').trim();
-    const matchedCategory = categories.find(c => c.name.toLowerCase() === rawCategory.toLowerCase() || c.id === rawCategory);
+    // Exact name or id first; otherwise recognise common names ("Laptops", "Mobile Phones",
+    // "Servers") with the same keyword rules used for asset tags.
+    const rawCode = rawCategory ? categoryTagCode(undefined, rawCategory) : GENERAL_CATEGORY_CODE;
+    const matchedCategory =
+      categories.find(c => c.name.toLowerCase() === rawCategory.toLowerCase() || c.id === rawCategory) ||
+      (rawCode !== GENERAL_CATEGORY_CODE ? categories.find(c => categoryTagCode(c.id, c.name) === rawCode) : undefined);
     if (!rawCategory) {
       errors.push('Category is required');
     } else if (!matchedCategory) {
@@ -405,19 +413,18 @@ export const ImportAssetsModal: React.FC<ImportAssetsModalProps> = ({
     const category = matchedCategory ? matchedCategory.name : rawCategory;
 
     const rawBranch = String(row[mapping.branchName] || '').trim();
-    const matchedBranch = branches.find(b => b.name.toLowerCase() === rawBranch.toLowerCase() || b.id === rawBranch);
-    if (!rawBranch) {
-      errors.push('Branch / Location is required');
+    const matchedBranch = rawBranch
+      ? branches.find(b => b.name.toLowerCase() === rawBranch.toLowerCase() || b.id === rawBranch)
+      : branches.find(b => b.id === defaultBranchId);
+    if (!rawBranch && !matchedBranch) {
+      errors.push('Branch / Location is required (choose a branch for rows without one)');
     } else if (!matchedBranch) {
       errors.push(`Unknown branch "${rawBranch}". Must match an existing branch in your organization.`);
     }
     const branchName = matchedBranch ? matchedBranch.name : rawBranch;
 
-    let assetCode = String(row[mapping.assetCode] || '').trim();
-    if (!assetCode) {
-      const catPrefix = (category || 'AST').slice(0, 3).toUpperCase();
-      assetCode = `OMNI-${catPrefix}-${String(100 + idx).padStart(3, '0')}`;
-    }
+    // Blank tag: the server issues the next tag in the company's sequence (e.g. ABC-LPT-00042).
+    const assetCode = String(row[mapping.assetCode] || '').trim();
 
     const serialNumber = String(row[mapping.serialNumber] || '').trim();
     const imeiNumber = String(row[mapping.imeiNumber] || '').trim();
@@ -429,8 +436,8 @@ export const ImportAssetsModal: React.FC<ImportAssetsModalProps> = ({
       serialNumber && existingAssets.some(a => a.serialNumber && a.serialNumber.toLowerCase() === serialNumber.toLowerCase())
     );
 
-    const isDuplicateTag = existingAssets.some(
-      a => a.assetCode.toLowerCase() === assetCode.toLowerCase()
+    const isDuplicateTag = Boolean(
+      assetCode && existingAssets.some(a => a.assetCode.toLowerCase() === assetCode.toLowerCase())
     );
 
     const cleanImei = imeiNumber.replace(/[^0-9]/g, '');
@@ -527,7 +534,8 @@ export const ImportAssetsModal: React.FC<ImportAssetsModalProps> = ({
 
       let finalCode = row.mapped.assetCode;
       if (hasDuplicateConflict && duplicateStrategy === 'RENAME_TAG') {
-        finalCode = `${finalCode}-DUP${i + 1}`;
+        // A blank tag is issued fresh by the server, so only a tag from the file needs renaming.
+        finalCode = finalCode ? `${finalCode}-DUP${i + 1}` : '';
       }
 
       const matchedCat = categories.find(c => c.name.toLowerCase() === row.mapped.category.toLowerCase() || c.id === row.mapped.category);
@@ -538,23 +546,22 @@ export const ImportAssetsModal: React.FC<ImportAssetsModalProps> = ({
         return;
       }
 
-      // Serial number handling
-      let fallbackSerial = row.mapped.serialNumber;
+      // Serial number handling (with no serial, IMEI or MAC the server fills one in from the tag)
+      let fallbackSerial: string | undefined = row.mapped.serialNumber;
       if (!fallbackSerial) {
         if (row.mapped.imeiNumber) {
           fallbackSerial = `IMEI-${row.mapped.imeiNumber}`;
         } else if (row.mapped.macAddress) {
           fallbackSerial = `MAC-${row.mapped.macAddress.replace(/[^a-zA-Z0-9]/g, '')}`;
         } else {
-          fallbackSerial = `TAG-${finalCode}`;
+          fallbackSerial = finalCode ? `TAG-${finalCode}` : undefined;
         }
       }
 
       // Calculate straight-line depreciation using shared/finance.ts
-      const usefulMonths = Math.max(12, (matchedCat.depreciationYears || 3) * 12);
-      const depResult = calculateStraightLineDepreciation(row.mapped.purchaseCost, row.mapped.purchaseDate, {
-        usefulLifeMonths: usefulMonths
-      });
+      // Same rule as the asset form, dashboard and reports (36 months, 10% residual), so an
+      // imported device shows the same book value everywhere.
+      const depResult = calculateStraightLineDepreciation(row.mapped.purchaseCost, row.mapped.purchaseDate);
 
       payloadAssets.push({
         name: row.mapped.name,
@@ -761,7 +768,7 @@ export const ImportAssetsModal: React.FC<ImportAssetsModalProps> = ({
                 { key: 'imeiNumber', label: 'Cellular IMEI (Phones/Tablets)', required: false },
                 { key: 'phoneNumber', label: 'Corporate SIM / Phone #', required: false },
                 { key: 'macAddress', label: 'Network MAC Address (Switches/APs)', required: false },
-                { key: 'category', label: 'Hardware Category', required: false },
+                { key: 'category', label: 'Hardware Category', required: true },
                 { key: 'purchaseCost', label: 'Purchase Cost / Price', required: false },
                 { key: 'purchaseDate', label: 'Purchase Date', required: false },
                 { key: 'branchName', label: 'Branch / Location', required: false },
@@ -794,6 +801,22 @@ export const ImportAssetsModal: React.FC<ImportAssetsModalProps> = ({
                   </div>
                 );
               })}
+            </div>
+
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+              <label htmlFor="import-default-branch" className="text-xs font-bold text-slate-200 sm:w-1/2">
+                Branch for rows without one <span className="text-rose-400">*</span>
+              </label>
+              <select
+                id="import-default-branch"
+                value={defaultBranchId}
+                onChange={(e) => setDefaultBranchId(e.target.value)}
+                className="w-full sm:w-1/2 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
+              >
+                {branches.map(b => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
             </div>
 
             <div className="flex items-center justify-between pt-2">
@@ -892,7 +915,7 @@ export const ImportAssetsModal: React.FC<ImportAssetsModalProps> = ({
                     <tr key={row.index} className="hover:bg-slate-800/40">
                       <td className="p-2.5 font-mono text-slate-500">#{row.index}</td>
                       <td className="p-2.5 font-bold text-slate-200">{row.mapped.name}</td>
-                      <td className="p-2.5 font-mono text-emerald-400">{row.mapped.assetCode}</td>
+                      <td className="p-2.5 font-mono text-emerald-400">{row.mapped.assetCode || <span className="text-slate-500 font-sans">Next tag (auto)</span>}</td>
                       <td className="p-2.5 font-mono text-slate-300">
                         {row.mapped.imeiNumber ? (
                           <div className="text-amber-400 font-semibold">IMEI: {row.mapped.imeiNumber}</div>

@@ -666,7 +666,13 @@ export const AssetProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   };
 
   // Checkout Pipelines
-  const handleNewCheckout = async (chk: CheckoutRecord, _updatedAsset?: Asset) => {
+  const handleNewCheckout = async (newChk: CheckoutRecord, updatedAsset?: Asset) => {
+    // When the assignment moves the device to the person's branch (Quick Assign), ask the
+    // server to move it too; otherwise the move is only on screen and lost on the next reload.
+    const currentBranchId = assets.find(a => a.id === newChk.assetId)?.branchId;
+    const chk: CheckoutRecord = updatedAsset?.branchId && updatedAsset.branchId !== currentBranchId
+      ? { ...newChk, targetBranchId: updatedAsset.branchId }
+      : newChk;
     const updatedCheckouts = [chk, ...checkouts];
     setCheckouts(updatedCheckouts);
 
