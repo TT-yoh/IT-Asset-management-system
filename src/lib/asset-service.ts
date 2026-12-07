@@ -1,5 +1,6 @@
 import { Asset, User, UserRole, CheckoutRecord, MaintenanceRecord, AuditLogItem } from '../types';
 import { canAccessAsset } from '../../shared/permissions';
+import { calculateStraightLineDepreciation } from '../../shared/finance';
 import Papa from 'papaparse';
 
 export interface AssetFilters {
@@ -28,17 +29,9 @@ export class AssetService {
    * Calculate depreciated current value (Straight-Line 3-Year Standard IT depreciation)
    */
   static calculateCurrentValue(purchaseCost: number, purchaseDateStr: string, method: 'STRAIGHT_LINE' | 'DOUBLE_DECLINING' = 'STRAIGHT_LINE'): number {
-    const pDate = new Date(purchaseDateStr);
-    const now = new Date();
-    const monthsElapsed = Math.max(0, (now.getFullYear() - pDate.getFullYear()) * 12 + (now.getMonth() - pDate.getMonth()));
-    
-    // Standard IT life = 36 months (3 years) with 10% residual scrap value
-    const residualValue = purchaseCost * 0.10;
-    const depreciableAmount = purchaseCost - residualValue;
-    const monthlyDepreciation = depreciableAmount / 36;
-    
-    const totalDepreciation = Math.min(depreciableAmount, monthlyDepreciation * monthsElapsed);
-    return Math.round(Math.max(residualValue, purchaseCost - totalDepreciation));
+    // Standard IT life = 36 months (3 years) with 10% residual value. Uses the shared helper so
+    // the asset form counts completed months exactly like the dashboard and the reports.
+    return Math.round(calculateStraightLineDepreciation(purchaseCost, purchaseDateStr).bookValue);
   }
 
   /**

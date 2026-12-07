@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { fetchHardwareSpecs } from '../../lib/ai/specs';
 import { AssetService } from '../../lib/asset-service';
+import { calculateAgeMonths } from '../../../shared/finance';
 
 /**
  * Ask the server for the next sequential asset tag (ORG-CAT-00001).
@@ -197,13 +198,8 @@ export const AssetUpsertModal: React.FC<AssetUpsertModalProps> = ({
     }
   }, [isOpen, activeStep, showAdvancedFields]);
 
-  const monthsElapsed = React.useMemo(() => {
-    if (!formData.purchaseDate) return 0;
-    const pDate = new Date(formData.purchaseDate);
-    if (isNaN(pDate.getTime())) return 0;
-    const now = new Date();
-    return Math.max(0, (now.getFullYear() - pDate.getFullYear()) * 12 + (now.getMonth() - pDate.getMonth()));
-  }, [formData.purchaseDate]);
+  // Completed months, counted the same way as the book value (shared/finance).
+  const monthsElapsed = React.useMemo(() => calculateAgeMonths(formData.purchaseDate), [formData.purchaseDate]);
 
   const computedDepreciatedValue = React.useMemo(() => {
     const cost = Number(formData.purchaseCost) || 0;
