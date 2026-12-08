@@ -174,6 +174,8 @@ export const mapAssetToTiDBRow = (asset: Asset) => ({
   invoiceNumber: asset.invoiceNumber || null,
   locationDetail: asset.locationDetail || null,
   departmentId: asset.departmentId || null,
+  // Sent only when known, so an older client record never overwrites the stored usage.
+  ...(asset.usageType ? { usageType: asset.usageType } : {}),
   ownershipType: asset.ownershipType || 'OWNED',
   leaseEndDate: asset.leaseEndDate || null,
   specs: asset.specs && Object.keys(asset.specs).length > 0 ? asset.specs : null,
@@ -228,6 +230,7 @@ export const mapTiDBRowToAsset = (row: any): Asset => ({
   locationDetail: row.location_detail || undefined,
   departmentId: row.department_id || undefined,
   departmentName: row.department_name || undefined,
+  usageType: row.usage_type === 'SHARED' || row.usage_type === 'STORAGE' ? row.usage_type : undefined,
   ownershipType: row.ownership_type === 'LEASED' || row.ownership_type === 'PERSONAL' ? row.ownership_type : 'OWNED',
   leaseEndDate: row.lease_end_date ? String(row.lease_end_date).split('T')[0]! : undefined,
   specs: parseAssetSpecs(row.specs),

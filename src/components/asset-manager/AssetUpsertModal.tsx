@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Asset, Branch, AssetCategory, Organization, User, Department } from '../../types';
-import { AssetExtendedFields, NewPersonData } from './AssetExtendedFields';
+import { AssetExtendedFields, NewPersonData, effectiveUsage } from './AssetExtendedFields';
 import { isSerialRequired, sanitizeSpecs, specFieldsForCategory } from '../../../shared/asset-fields';
 import { 
   X, 
@@ -567,6 +567,8 @@ export const AssetUpsertModal: React.FC<AssetUpsertModalProps> = ({
       if (reservedTag) finalAssetCode = reservedTag;
     }
 
+    // Not with a person: shared (a department or the whole branch) or a spare in storage.
+    const unassignedUsage = effectiveUsage(formData);
     const payload: Asset = {
       // A new asset that is assigned straight away needs its id now, so the checkout can point at it.
       id: editingAsset?.id || (selectedAssignee ? crypto.randomUUID() : ''),
@@ -597,11 +599,16 @@ export const AssetUpsertModal: React.FC<AssetUpsertModalProps> = ({
       manufacturer: formData.manufacturer?.trim() || '',
       supplier: formData.supplier?.trim() || '',
       invoiceNumber: formData.invoiceNumber?.trim() || '',
-      // An asset with a person is wherever they are and belongs to their department. One that
-      // is not (shared or in storage) keeps the department and location chosen in the form.
-      locationDetail: assignedUserName ? '' : (formData.locationDetail?.trim() || ''),
-      departmentId: assignedUserName ? (assignedPerson?.departmentId || '') : (formData.departmentId || ''),
-      departmentName: assignedUserName ? (assignedPerson?.departmentName || '') : (formData.departmentName || ''),
+      // An asset with a person belongs to their department.
+      // Shared devices keep the department that uses them (none = the whole branch); a spare
+      // in storage serves no department.
+      departmentId: assignedUserName
+        ? (assignedPerson?.departmentId || '')
+        : (unassignedUsage === 'SHARED' ? (formData.departmentId || '') : ''),
+      departmentName: assignedUserName
+        ? (assignedPerson?.departmentName || '')
+        : (unassignedUsage === 'SHARED' ? (formData.departmentName || '') : ''),
+      usageType: assignedUserName ? undefined : unassignedUsage,
       ownershipType: formData.ownershipType || 'OWNED',
       leaseEndDate: formData.ownershipType === 'LEASED' ? (formData.leaseEndDate || '') : '',
       specs: sanitizeSpecs(category.id, category.name, formData.specs) || {},

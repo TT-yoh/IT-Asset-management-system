@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Briefcase, Building2, Laptop, Search, X } from 'lucide-react';
 import { Asset, AssetStatus } from '../../types';
+import { describeUnassignedPlace, effectiveUsage } from '../asset-manager/AssetExtendedFields';
 
 interface LocationAssetsModalProps {
   /** What was clicked: a facility (branch) or a department. */
@@ -38,6 +39,7 @@ export const LocationAssetsModal: React.FC<LocationAssetsModalProps> = ({ kind, 
   }, [assets]);
 
   const assignedCount = assets.filter(a => a.assignedToUserId).length;
+  const sharedCount = assets.filter(a => !a.assignedToUserId && effectiveUsage(a) === 'SHARED').length;
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -75,7 +77,7 @@ export const LocationAssetsModal: React.FC<LocationAssetsModalProps> = ({ kind, 
               <p className="text-xs text-slate-400">
                 {subtitle ? `${subtitle} · ` : ''}
                 {assets.length} device{assets.length === 1 ? '' : 's'}
-                {kind === 'facility' && ` · ${assignedCount} assigned, ${assets.length - assignedCount} in storage`}
+                {kind === 'facility' && ` · ${assignedCount} assigned, ${sharedCount} shared, ${assets.length - assignedCount - sharedCount} in storage`}
               </p>
             </div>
           </div>
@@ -161,7 +163,8 @@ export const LocationAssetsModal: React.FC<LocationAssetsModalProps> = ({ kind, 
                     <td className="px-3 py-2.5">
                       {a.assignedToUserName
                         ? <span className="text-slate-200">{a.assignedToUserName}</span>
-                        : <span className="italic text-slate-500">In storage</span>}
+                        // Same wording as the asset list: "Shared · Finance" or "In storage · IT store room".
+                        : <span className={effectiveUsage(a) === 'SHARED' ? 'text-slate-300' : 'italic text-slate-500'}>{describeUnassignedPlace(a)}</span>}
                     </td>
                     <td className="px-5 py-2.5">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${STATUS_STYLES[a.status] || STATUS_STYLES.DEPRECATED}`}>

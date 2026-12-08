@@ -42,6 +42,20 @@ export function normalizeOwnershipType(value: unknown): OwnershipType {
   return (OWNERSHIP_TYPES as readonly string[]).includes(upper) ? (upper as OwnershipType) : 'OWNED';
 }
 
+/**
+ * How a device that is not with one person is used (migration 010).
+ * SHARED: used by a department, or by the whole branch when it has no department.
+ * STORAGE: a spare kept in storage.
+ */
+export const ASSET_USAGE_TYPES = ['SHARED', 'STORAGE'] as const;
+export type AssetUsageType = typeof ASSET_USAGE_TYPES[number];
+
+/** 'SHARED' or 'STORAGE'; null for anything else (including a device held by a person). */
+export function normalizeUsageType(value: unknown): AssetUsageType | null {
+  const upper = String(value || '').toUpperCase().trim();
+  return (ASSET_USAGE_TYPES as readonly string[]).includes(upper) ? (upper as AssetUsageType) : null;
+}
+
 const KIND_BY_CATEGORY_CODE: Readonly<Record<string, AssetKind>> = {
   LPT: 'computer',
   DSK: 'computer',

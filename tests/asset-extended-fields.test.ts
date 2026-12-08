@@ -264,6 +264,46 @@ async function main() {
       const row = await fetchAsset(plainId);
       assertEqual(row.branch_id, secondBranchId, 'asset moved to the recipient branch');
       assertEqual(row.assigned_to_user_id, tenant!.adminUser.id, 'asset assigned');
+      assertEqual(row.usage_type, null, 'a device with a person has no shared/storage usage');
+
+      const returned = await api('POST', `/api/checkouts/${moved.data.id}/return`, { returnCondition: 'GOOD' }, { 'Idempotency-Key': `ext-ret-${suffix}` });
+      if (returned.status !== 200) throw new Error(`return returned ${returned.status}: ${JSON.stringify(returned.data)}`);
+      const back = await fetchAsset(plainId);
+      assertEqual([back.usage_type, back.department_id], ['STORAGE', null], 'a returned device goes back into storage with no department');
+    });
+
+    await step('9. Shared with no department means the whole branch; storage clears the department', async () => {
+      const sharedId = `${assetId}-shared`;
+      tenant!.registerId('asset', sharedId);
+      const created = await api(
+        'POST',
+        '/api/assets',
+        {
+          id: sharedId,
+          name: 'Reception PC',
+          assetCode: `EXT-DSK-${suffix}`,
+          serialNumber: `SN-SHR-${suffix}`,
+          categoryId: 'cat-desk',
+          categoryName: 'Desktops & Workstations',
+          branchId: tenant!.branchId,
+          usageType: 'SHARED',
+          locationDetail: 'Front counter'
+        },
+        { 'Idempotency-Key': `ext-shared-${suffix}` }
+      );
+      if (created.status !== 201 && created.status !== 200) throw new Error(`create returned ${created.status}: ${JSON.stringify(created.data)}`);
+      let row = await fetchAsset(sharedId);
+      assertEqual([row.usage_type, row.department_id], ['SHARED', null], 'shared by the whole branch');
+
+      let res = await api('PUT', `/api/assets/${sharedId}`, { baseVersion: row.version, departmentId: tenant!.departmentId });
+      if (res.status !== 200) throw new Error(`update returned ${res.status}: ${JSON.stringify(res.data)}`);
+      row = await fetchAsset(sharedId);
+      assertEqual([row.usage_type, row.department_id], ['SHARED', tenant!.departmentId], 'shared by one department');
+
+      res = await api('PUT', `/api/assets/${sharedId}`, { baseVersion: row.version, usageType: 'STORAGE', departmentId: tenant!.departmentId });
+      if (res.status !== 200) throw new Error(`update returned ${res.status}: ${JSON.stringify(res.data)}`);
+      row = await fetchAsset(sharedId);
+      assertEqual([row.usage_type, row.department_id, row.location_detail], ['STORAGE', null, 'Front counter'], 'a spare serves no department');
     });
   } finally {
     if (tenant) await query('DELETE FROM `asset_tag_counters` WHERE `org_id` = ?;', [tenant.orgId]).catch(() => undefined);

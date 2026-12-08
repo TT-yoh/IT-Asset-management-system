@@ -26,18 +26,33 @@ export interface NewPersonData {
   departmentName?: string;
 }
 
+type UsageFields = Pick<Asset, 'assignedToUserId' | 'assignedToUserName' | 'usageType' | 'departmentId' | 'departmentName'>;
+
 /**
- * Where an asset that is not with one person is, e.g. "Finance · 2nd floor copy room".
- * Null when it is with a person or nothing has been recorded.
+ * How a device that is not with one person is used. Records saved before the usage
+ * field existed count as shared when they have a department, otherwise as in storage.
  */
-export function describeUnassignedPlace(asset: Pick<Asset, 'assignedToUserId' | 'assignedToUserName' | 'departmentName' | 'locationDetail'>): string | null {
-  if (asset.assignedToUserId || asset.assignedToUserName) return null;
-  const parts = [asset.departmentName?.trim(), asset.locationDetail?.trim()].filter(Boolean);
-  return parts.length ? parts.join(' · ') : null;
+export function effectiveUsage(asset: Partial<UsageFields>): 'SHARED' | 'STORAGE' {
+  if (asset.usageType) return asset.usageType;
+  return asset.departmentId || asset.departmentName ? 'SHARED' : 'STORAGE';
 }
 
-/** Value of the "Assigned to" option that opens the add-a-person form. */
+/**
+ * Who uses an asset that is not with one person: "Shared · Finance", "Shared · Whole branch"
+ * or "In storage". Null when it is with a person.
+ */
+export function describeUnassignedPlace(asset: UsageFields): string | null {
+  if (asset.assignedToUserId || asset.assignedToUserName) return null;
+  if (effectiveUsage(asset) === 'SHARED') {
+    return `Shared · ${asset.departmentName?.trim() || 'Whole branch'}`;
+  }
+  return 'In storage';
+}
+
+/** Values of the special "Assigned to" options. */
 const ADD_PERSON_VALUE = '__add_person__';
+const SHARED_VALUE = '__shared__';
+const STORAGE_VALUE = '__storage__';
 
 const AddPersonForm: React.FC<{
   branches: Branch[];
@@ -241,8 +256,14 @@ const SpecField: React.FC<{
 export const AssetExtendedFields: React.FC<AssetExtendedFieldsProps> = ({ formData, departments, onChange, assignment, departmentFromUser }) => {
   const assigneeId = useId();
   const departmentId = useId();
-  const locationId = useId();
   const [addingPerson, setAddingPerson] = useState(false);
+  const usage = effectiveUsage(formData);
+  // A spare serves no department; a device that becomes shared starts at "The whole branch"
+  // (any department left over from a previous holder is not who uses it now).
+  const setUsage = (next: 'SHARED' | 'STORAGE') => {
+    if (next === usage) return;
+    onChange({ usageType: next, departmentId: '', departmentName: '' });
+  };
   const specFields = specFieldsForCategory(formData.categoryId, formData.categoryName);
   const specs: AssetSpecs = formData.specs || {};
 
@@ -275,15 +296,24 @@ export const AssetExtendedFields: React.FC<AssetExtendedFieldsProps> = ({ formDa
                 <>
                   <select
                     id={assigneeId}
-                    value={addingPerson ? ADD_PERSON_VALUE : assignment.selectedUserId}
+                    value={addingPerson
+                      ? ADD_PERSON_VALUE
+                      : assignment.selectedUserId || (usage === 'SHARED' ? SHARED_VALUE : STORAGE_VALUE)}
                     onChange={(e) => {
-                      if (e.target.value === ADD_PERSON_VALUE) { setAddingPerson(true); return; }
+                      const value = e.target.value;
+                      if (value === ADD_PERSON_VALUE) { setAddingPerson(true); return; }
                       setAddingPerson(false);
-                      assignment.onChange(e.target.value);
+                      if (value === SHARED_VALUE || value === STORAGE_VALUE) {
+                        assignment.onChange('');
+                        setUsage(value === SHARED_VALUE ? 'SHARED' : 'STORAGE');
+                        return;
+                      }
+                      assignment.onChange(value);
                     }}
                     className={`${INPUT_CLASS} cursor-pointer`}
                   >
-                    <option value="">Nobody – shared or in storage</option>
+                    <option value={SHARED_VALUE}>Shared – a department or the whole branch</option>
+                    <option value={STORAGE_VALUE}>Nobody – in storage (spare)</option>
                     {assignment.users.map((u) => (
                       <option key={u.id} value={u.id} disabled={u.status === 'SUSPENDED'}>
                         {u.fullName}{u.branchName ? ` (${u.branchName})` : ''}
@@ -307,11 +337,13 @@ export const AssetExtendedFields: React.FC<AssetExtendedFieldsProps> = ({ formDa
                     <p className="text-[10px] text-slate-400 mt-0.5">
                       {assignment.selectedUserId
                         ? 'It will be checked out to this person when you save.'
-                        : assignment.addPerson
-                          ? 'Pick a user, choose "+ Add a new person…" if they are not listed, or Nobody for a shared or spare device.'
-                          : assignment.users.length === 0
-                            ? 'No staff yet. Add people under Users to assign devices to them.'
-                            : 'Pick one of your users, or Nobody for a shared or spare device.'}
+                        : usage === 'SHARED'
+                          ? 'Used by many people. Choose who uses it on the right.'
+                          : assignment.addPerson
+                            ? 'A spare. Or pick a person, choose "+ Add a new person…", or Shared.'
+                            : assignment.users.length === 0
+                              ? 'No staff yet. Add people under Users to assign devices to them.'
+                              : 'A spare. Or pick one of your users, or Shared.'}
                     </p>
                   )}
                 </>
@@ -332,43 +364,45 @@ export const AssetExtendedFields: React.FC<AssetExtendedFieldsProps> = ({ formDa
                   : `${departmentFromUser.userName} has no department. Set one for them under Users.`}
               </p>
             </div>
-          ) : (
-            // Not with one person (a shared printer, a switch, a spare): say who it serves and where it is.
+          ) : usage === 'SHARED' ? (
+            // Shared (a printer, a switch, a reception PC): one department, or everyone at the branch.
             <div>
-              <label htmlFor={departmentId} className={LABEL_CLASS}>Department it serves</label>
+              <label htmlFor={departmentId} className={LABEL_CLASS}>
+                Who uses it <span className="text-rose-400">*</span>
+              </label>
               <select
                 id={departmentId}
                 value={formData.departmentId || ''}
                 onChange={(e) => {
                   const d = departments.find(x => x.id === e.target.value);
-                  onChange({ departmentId: d?.id || '', departmentName: d?.name || '' });
+                  onChange({ usageType: 'SHARED', departmentId: d?.id || '', departmentName: d?.name || '' });
                 }}
                 className={`${INPUT_CLASS} cursor-pointer`}
               >
-                <option value="">Whole branch / none</option>
-                {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                <option value="">The whole branch</option>
+                {departments.length > 0 && (
+                  <optgroup label="One department">
+                    {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </optgroup>
+                )}
               </select>
-              <p className="text-[10px] text-slate-400 mt-0.5">For shared devices. Leave it on "Whole branch" for spares.</p>
+              <p className="text-[10px] text-slate-400 mt-0.5">Pick the department that uses it, or the whole branch if everyone there does.</p>
             </div>
-          )}
-
-          {!departmentFromUser && (
-            <div className="sm:col-span-2">
-              <label htmlFor={locationId} className={LABEL_CLASS}>
-                Location in branch <span className="text-slate-500 font-normal">(optional)</span>
-              </label>
-              <input
-                id={locationId}
-                type="text"
-                maxLength={255}
-                value={formData.locationDetail || ''}
-                placeholder="e.g. 2nd floor copy room, Server room Rack B2, IT store room"
-                onChange={(e) => onChange({ locationDetail: e.target.value })}
-                className={INPUT_CLASS}
-              />
-              <p className="text-[10px] text-slate-400 mt-0.5">Where to find it, so shared and spare devices are not just "somewhere at the branch".</p>
+          ) : !assignment ? (
+            // No "Assigned to" picker for this user: still let them say shared or spare.
+            <div>
+              <label htmlFor={departmentId} className={LABEL_CLASS}>How it is used</label>
+              <select
+                id={departmentId}
+                value={usage}
+                onChange={(e) => setUsage(e.target.value === 'SHARED' ? 'SHARED' : 'STORAGE')}
+                className={`${INPUT_CLASS} cursor-pointer`}
+              >
+                <option value="SHARED">Shared – a department or the whole branch</option>
+                <option value="STORAGE">In storage (spare)</option>
+              </select>
             </div>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -402,8 +436,12 @@ export const AssetExtendedDetails: React.FC<{ asset: Asset }> = ({ asset }) => {
   add('Manufacturer', asset.manufacturer);
   add('Supplier', asset.supplier);
   add('Invoice / PO', asset.invoiceNumber);
+  if (!asset.assignedToUserId && !asset.assignedToUserName) {
+    add('Used by', effectiveUsage(asset) === 'SHARED'
+      ? `Shared – ${asset.departmentName || 'the whole branch'}`
+      : 'Nobody – in storage (spare)');
+  }
   add('Department', asset.departmentName);
-  add('Location in branch', asset.locationDetail);
   if (asset.ownershipType && asset.ownershipType !== 'OWNED') {
     add('Ownership', OWNERSHIP_LABELS[asset.ownershipType]);
     add('Lease ends', asset.leaseEndDate);

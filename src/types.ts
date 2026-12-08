@@ -97,6 +97,11 @@ export interface Asset {
   locationDetail?: string;
   departmentId?: string;
   departmentName?: string;
+  /**
+   * For a device not with one person: SHARED (serves departmentId, or the whole branch when
+   * there is none) or STORAGE (a spare). Undefined while it is with a person.
+   */
+  usageType?: 'SHARED' | 'STORAGE';
   ownershipType?: 'OWNED' | 'LEASED' | 'PERSONAL';
   leaseEndDate?: string;
   /** Device-kind specific details; allowed keys are defined in shared/asset-fields.ts. */

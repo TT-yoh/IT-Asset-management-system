@@ -1,6 +1,6 @@
 import { query } from './db';
 import { HttpError } from './errors';
-import { cleanDate, cleanText, normalizeOwnershipType, sanitizeSpecs } from '../shared/asset-fields';
+import { AssetUsageType, cleanDate, cleanText, normalizeOwnershipType, normalizeUsageType, sanitizeSpecs } from '../shared/asset-fields';
 
 /** Values for the extended asset columns added in migration 008, ready to bind. */
 export interface ExtendedAssetColumns {
@@ -10,6 +10,8 @@ export interface ExtendedAssetColumns {
   locationDetail: string | null;
   departmentId: string | null;
   departmentName: string | null;
+  /** Device not with one person: SHARED (department, or whole branch when no department) or STORAGE. */
+  usageType: AssetUsageType | null;
   ownershipType: 'OWNED' | 'LEASED' | 'PERSONAL';
   leaseEndDate: string | null;
   /** JSON text for the `specs` column, or null. */
@@ -18,10 +20,10 @@ export interface ExtendedAssetColumns {
 
 /** Column list and placeholders in the order produced by extendedColumnValues(). */
 export const EXTENDED_ASSET_COLUMN_SQL =
-  '`manufacturer`, `supplier`, `invoice_number`, `location_detail`, `department_id`, `department_name`, `ownership_type`, `lease_end_date`, `specs`';
-export const EXTENDED_ASSET_PLACEHOLDER_SQL = '?, ?, ?, ?, ?, ?, ?, ?, ?';
+  '`manufacturer`, `supplier`, `invoice_number`, `location_detail`, `department_id`, `department_name`, `usage_type`, `ownership_type`, `lease_end_date`, `specs`';
+export const EXTENDED_ASSET_PLACEHOLDER_SQL = '?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
 export const EXTENDED_ASSET_UPDATE_SQL =
-  '`manufacturer` = ?, `supplier` = ?, `invoice_number` = ?, `location_detail` = ?, `department_id` = ?, `department_name` = ?, `ownership_type` = ?, `lease_end_date` = ?, `specs` = ?';
+  '`manufacturer` = ?, `supplier` = ?, `invoice_number` = ?, `location_detail` = ?, `department_id` = ?, `department_name` = ?, `usage_type` = ?, `ownership_type` = ?, `lease_end_date` = ?, `specs` = ?';
 
 export function extendedColumnValues(cols: ExtendedAssetColumns): Array<string | null> {
   return [
@@ -31,6 +33,7 @@ export function extendedColumnValues(cols: ExtendedAssetColumns): Array<string |
     cols.locationDetail,
     cols.departmentId,
     cols.departmentName,
+    cols.usageType,
     cols.ownershipType,
     cols.leaseEndDate,
     cols.specsJson
@@ -88,6 +91,23 @@ export async function resolveExtendedAssetColumns(
     }
   }
 
+  // Usage of a device that is not with one person. A device held by someone has none;
+  // a spare in storage serves no department.
+  const rawUsage = pick(data, 'usageType', 'usage_type');
+  let usageType: AssetUsageType | null = rawUsage !== undefined
+    ? normalizeUsageType(rawUsage)
+    : normalizeUsageType(prev?.usage_type);
+  const heldByPerson = Boolean(prev?.assigned_to_user_id);
+  if (heldByPerson) {
+    usageType = null;
+  } else if (!usageType) {
+    usageType = departmentId ? 'SHARED' : 'STORAGE';
+  }
+  if (usageType === 'STORAGE') {
+    departmentId = null;
+    departmentName = null;
+  }
+
   const rawOwnership = pick(data, 'ownershipType', 'ownership_type');
   const ownershipType = rawOwnership !== undefined
     ? normalizeOwnershipType(rawOwnership)
@@ -107,6 +127,7 @@ export async function resolveExtendedAssetColumns(
     locationDetail: text('locationDetail', 'location_detail', 255),
     departmentId,
     departmentName,
+    usageType,
     ownershipType,
     leaseEndDate,
     specsJson: specs ? JSON.stringify(specs) : null

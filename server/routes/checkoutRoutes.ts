@@ -182,11 +182,11 @@ checkoutRouter.post('/', requirePermission('checkouts:create'), idempotent(), as
       // must be refused rather than silently overwrite the new holder.
       const assignResult = targetBranch
         ? await tx(
-            'UPDATE `assets` SET `assigned_to_user_id` = ?, `assigned_to_user_name` = ?, `assigned_at` = NOW(), `branch_id` = ?, `branch_name` = ?, `version` = `version` + 1 WHERE `id` = ? AND (`assigned_to_user_id` IS NULL OR `assigned_to_user_id` = "");',
+            'UPDATE `assets` SET `assigned_to_user_id` = ?, `assigned_to_user_name` = ?, `assigned_at` = NOW(), `usage_type` = NULL, `branch_id` = ?, `branch_name` = ?, `version` = `version` + 1 WHERE `id` = ? AND (`assigned_to_user_id` IS NULL OR `assigned_to_user_id` = "");',
             [toUserId, toUserName, targetBranch.id, targetBranch.name, asset.id]
           )
         : await tx(
-            'UPDATE `assets` SET `assigned_to_user_id` = ?, `assigned_to_user_name` = ?, `assigned_at` = NOW(), `version` = `version` + 1 WHERE `id` = ? AND (`assigned_to_user_id` IS NULL OR `assigned_to_user_id` = "");',
+            'UPDATE `assets` SET `assigned_to_user_id` = ?, `assigned_to_user_name` = ?, `assigned_at` = NOW(), `usage_type` = NULL, `version` = `version` + 1 WHERE `id` = ? AND (`assigned_to_user_id` IS NULL OR `assigned_to_user_id` = "");',
             [toUserId, toUserName, asset.id]
           );
 
@@ -307,9 +307,10 @@ checkoutRouter.post('/:id/return', requirePermission('checkouts:return'), idempo
         chkId
       ]);
 
-      // Clear custody on asset only if it is still assigned to this checkout user
+      // Clear custody on asset only if it is still assigned to this checkout user. It goes back
+      // into storage; the holder's department no longer applies to it.
       await tx(
-        'UPDATE `assets` SET `assigned_to_user_id` = NULL, `assigned_to_user_name` = NULL, `assigned_at` = NULL, `status` = ?, `asset_condition` = ?, `version` = `version` + 1 WHERE `id` = ? AND `assigned_to_user_id` = ?;',
+        'UPDATE `assets` SET `assigned_to_user_id` = NULL, `assigned_to_user_name` = NULL, `assigned_at` = NULL, `usage_type` = \'STORAGE\', `department_id` = NULL, `department_name` = NULL, `status` = ?, `asset_condition` = ?, `version` = `version` + 1 WHERE `id` = ? AND `assigned_to_user_id` = ?;',
         [finalAssetStatus, normalizedCondition, chk.asset_id, chk.checked_out_to_user_id]
       );
 

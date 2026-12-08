@@ -45,7 +45,7 @@ export const EXPLICIT_ASSET_COLUMNS = `
   \`assigned_to_user_name\`, \`assigned_to_user_avatar\`, \`assigned_at\`, \`image_url\`,
   \`notes\`, \`version\`, \`created_at\`, \`updated_at\`,
   \`manufacturer\`, \`supplier\`, \`invoice_number\`, \`location_detail\`, \`department_id\`,
-  \`department_name\`, \`ownership_type\`, \`lease_end_date\`, \`specs\`
+  \`department_name\`, \`usage_type\`, \`ownership_type\`, \`lease_end_date\`, \`specs\`
 `;
 
 /**
@@ -570,13 +570,14 @@ assetRouter.post('/bulk', express.json({ limit: '5mb' }), requirePermission('ass
       const CHUNK_SIZE = 50;
       for (let c = 0; c < validRows.length; c += CHUNK_SIZE) {
         const chunk = validRows.slice(c, c + CHUNK_SIZE);
-        const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)').join(', ');
+        // Imported devices are not with anyone yet: they start as spares in storage.
+        const placeholders = chunk.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'STORAGE', 1)").join(', ');
         const bulkInsertSql = `
           INSERT INTO \`assets\` (
             \`id\`, \`org_id\`, \`branch_id\`, \`branch_name\`, \`category_id\`, \`category_name\`,
             \`asset_code\`, \`name\`, \`model\`, \`serial_number\`, \`mac_address\`, \`phone_number\`,
             \`registered_email\`, \`imei_number\`, \`status\`, \`asset_condition\`, \`purchase_date\`,
-            \`purchase_cost\`, \`warranty_expiry\`, \`current_value\`, \`cost_source\`, \`image_url\`, \`notes\`, \`version\`
+            \`purchase_cost\`, \`warranty_expiry\`, \`current_value\`, \`cost_source\`, \`image_url\`, \`notes\`, \`usage_type\`, \`version\`
           ) VALUES ${placeholders};
         `;
         const flatParams = chunk.flat();
